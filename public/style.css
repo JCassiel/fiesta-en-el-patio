@@ -1,0 +1,350 @@
+@font-face {
+  font-family: party;
+  src: url(title.woff2);
+}
+@font-face {
+  font-family: round;
+  src: url(body.woff2);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at top, #663796, transparent 72%), #191333;
+  color: #fff6da;
+  font:
+    16px round,
+    sans-serif;
+  text-align: center;
+  min-height: 100svh;
+  padding: 12px;
+  --gold: #ffda50;
+  --ink: #28143e;
+}
+body:before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(#ffffff18 1px, transparent 2px) 0 0/24px 24px;
+}
+header,
+main {
+  max-width: 680px;
+  margin: auto;
+}
+header,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+header {
+  letter-spacing: 2px;
+  font-size: 12px;
+  margin-bottom: 14px;
+  max-width: 1050px;
+}
+button,
+select,
+input {
+  font:
+    20px party,
+    sans-serif;
+  color: var(--ink);
+  background: #fff4da;
+  border: 3px solid var(--ink);
+  border-radius: 17px;
+  padding: 10px;
+  min-height: 48px;
+  box-shadow:
+    inset 0 -4px #30124626,
+    0 4px var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  max-width: 100%;
+  transition: transform 0.14s;
+}
+button:hover {
+  transform: translateY(-2px);
+}
+button:active {
+  transform: translateY(3px);
+}
+:focus-visible {
+  outline: 4px solid cyan;
+}
+main {
+  outline: none !important;
+  padding-bottom: 20px;
+}
+header button {
+  background: #372058;
+  border-color: #ab83d4;
+  border-radius: 50%;
+  width: 49px;
+}
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
+.primary,
+.on {
+  background: var(--gold);
+}
+.primary {
+  width: 100%;
+  font-size: 26px;
+  padding: 14px;
+  margin: 12px 0;
+}
+section {
+  animation: pop 0.32s ease-out;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes dance {
+  to {
+    transform: rotate(6deg) translateY(-5px);
+  }
+}
+h1,
+h2,
+h3 {
+  font:
+    38px/0.99 party,
+    sans-serif;
+  color: var(--gold);
+  margin: 14px 0;
+  text-shadow: 0 4px var(--ink);
+}
+h1 {
+  font-size: clamp(65px, 18vw, 100px);
+  line-height: 0.78;
+  transform: rotate(-5deg);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 9px var(--ink);
+  text-shadow:
+    0 6px #e85427,
+    0 10px var(--ink);
+  margin: -42px auto 26px;
+}
+h1 span {
+  display: block;
+  color: #fff4d8;
+  font-size: 0.69em;
+  text-shadow:
+    0 5px #ed3967,
+    0 9px var(--ink);
+}
+h3 {
+  font-size: 24px;
+}
+.hero img {
+  display: block;
+  width: 100%;
+  border-radius: 32px;
+  border: 4px solid #231334;
+  box-shadow: 0 6px #140a28;
+}
+.hero {
+  max-width: 480px;
+  margin: auto;
+}
+.menu {
+  max-width: 420px;
+  margin: auto;
+}
+.menu button {
+  margin-bottom: 9px;
+}
+.menu .primary {
+  font-size: 31px;
+  margin-bottom: 12px;
+}
+.menu small {
+  letter-spacing: 2px;
+  color: #f5caef;
+}
+@media (min-width: 850px) {
+  main:has(.hero) {
+    max-width: 1040px;
+  }
+  .home {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    min-height: 78vh;
+    gap: 30px;
+  }
+  .hero img {
+    transform: rotate(-3deg);
+  }
+  h1 {
+    margin: 0 auto 45px;
+  }
+}
+.box,
+article {
+  background: #39235b;
+  border: 2px solid #8857a5;
+  padding: 14px;
+  border-radius: 22px;
+  margin: 12px 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.grid button {
+  font-size: 17px;
+}
+.avatar {
+  display: inline-block;
+  font-size: 36px;
+  animation: dance 1s infinite alternate;
+}
+label {
+  display: grid;
+  gap: 6px;
+}
+select {
+  width: 100%;
+  font-size: 18px;
+}
+.board {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  gap: 5px;
+  aspect-ratio: 1;
+  max-width: min(100%, 52svh);
+  margin: 12px auto;
+  background: center/cover url(patio.webp);
+  border-radius: 24px;
+  padding: 5px;
+}
+.tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: #46d7c5;
+  border: 2px solid #321647;
+  border-radius: 30%;
+  font-size: clamp(19px, 5vw, 31px);
+  box-shadow: 0 3px #28103d;
+}
+.tile.C {
+  background: #fe779f;
+}
+.tile.S {
+  background: #ffcf36;
+}
+.tile.X {
+  background: #fa855b;
+}
+.token {
+  position: absolute;
+  font-size: 20px;
+  background: #351652;
+  border-radius: 50%;
+  border: 2px solid white;
+}
+.active {
+  outline: 3px solid #fff45c;
+  z-index: 2;
+}
+.center {
+  grid-area: 2/2/5/5;
+  align-self: center;
+  background: #241139ef;
+  border-radius: 18px;
+  padding: 8px;
+}
+.center b {
+  font: 25px party;
+  color: var(--gold);
+}
+.score {
+  font-size: 14px;
+  padding: 5px;
+  background: #41245b;
+  border-radius: 14px;
+}
+.track {
+  background: linear-gradient(90deg, #ff6587 40%, #3af4ad 40% 60%, #ff6587 60%);
+  height: 46px;
+  position: relative;
+  border-radius: 20px;
+  margin: 25px auto;
+}
+#needle {
+  position: absolute;
+  background: white;
+  width: 8px;
+  top: -6px;
+  bottom: -6px;
+  border: 2px solid #211331;
+}
+#arena {
+  position: relative;
+  height: 265px;
+  overflow: hidden;
+  margin-top: 12px;
+}
+#arena button {
+  position: absolute;
+  font-size: 30px;
+}
+.big {
+  font-size: 42px;
+  min-height: 115px;
+}
+.gold {
+  filter: drop-shadow(0 0 6px gold);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.tile.S {
+  background: #7744c0;
+  text-shadow: 0 2px #331636;
+}
+main[data-map="1"] .board {
+  background: repeating-linear-gradient(90deg, #df5144 0 9%, #ffe5ac 9% 18%);
+}
+main[data-map="1"] .center:before {
+  content: "🍉 🥑 🌶️";
+  display: block;
+  font-size: 24px;
+}
+main[data-map="2"] .board {
+  background: repeating-conic-gradient(#172955 0deg 15deg, #472467 15deg 30deg);
+}
+main[data-map="2"] .center:before {
+  content: "🎈 🎡 🎈";
+  display: block;
+  font-size: 24px;
+}
+main[data-map="2"] .tile {
+  border-radius: 50%;
+}
+.track {
+  margin-inline: 5px;
+}
+#arena button {
+  padding: 4px;
+  font-size: 23px;
+}

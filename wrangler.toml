@@ -1,0 +1,5 @@
+name = "fiesta-en-el-patio"
+compatibility_date = "2025-05-01"
+routes = [{ pattern = "fiesta.cassielrom.com", custom_domain = true }]
+[assets]
+directory = "./public"
