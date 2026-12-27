@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --outfile=public/fiesta.js",
-    "test": "node test.mjs && node mobile.mjs"
+    "test": "node classic.mjs && node test.mjs && node mobile.mjs"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

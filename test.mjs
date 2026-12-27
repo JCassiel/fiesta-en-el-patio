@@ -1,3 +1,4 @@
+import { watchNetwork } from "./network.mjs";
 import { chromium } from "playwright-core";
 const browser = await chromium.launch({
   executablePath: "/usr/bin/chromium",
@@ -8,6 +9,7 @@ let p = await browser.newPage({
   hasTouch: true,
 });
 let errors = [];
+watchNetwork(p, errors);
 p.on("pageerror", (e) => errors.push(e.message));
 p.on("console", (m) => {
   if (m.type() == "error") errors.push(m.text());
