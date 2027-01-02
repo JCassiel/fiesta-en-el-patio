@@ -1,60 +1,181 @@
-import { watchNetwork } from "./network.mjs";
 import { chromium } from "playwright-core";
+import { findChrome } from "./chrome.mjs";
+import { watchNetwork } from "./network.mjs";
+
+const URL_APP = "http://localhost:8173";
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: findChrome(),
   args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
 });
-let p = await browser.newPage({
-  viewport: { width: 760, height: 460 },
-  hasTouch: true,
+
+const errors = [];
+const page = await browser.newPage({
+  viewport: { width: 1280, height: 720 },
+  hasTouch: false,
 });
-let errors = [];
-watchNetwork(p, errors);
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() == "error") errors.push(m.text());
+
+watchNetwork(page, errors);
+page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+page.on("console", (m) => {
+  if (m.type() === "error") errors.push("CONSOLE: " + m.text());
 });
+
+const clickExact = async (text, timeout = 30000) => {
+  await page.getByRole("button", { name: text, exact: true }).click({ timeout });
+};
+const shot = async (name) => {
+  await page.waitForTimeout(450);
+  await page.screenshot({
+    path: `/tmp/desktop_${name}.jpg`,
+    type: "jpeg",
+    quality: 82,
+  });
+};
+
+let sawBoard = false;
+let sawMini = false;
+let sawCeremony = false;
 let finished = false;
-let click = async (text) =>
-    p
-      .getByRole("button", { name: text, exact: true })
-      .click({ timeout: 40000 }),
-  shot = async (n) => {
-    await p.waitForTimeout(400);
-    await p.screenshot({ path: "/tmp/" + n + ".jpg" });
-  };
-await p.goto("http://localhost:8173");
-await shot("home");
-await click("Jugar");
-await shot("setup");
-await click("Exprés");
-await click("¡Empezar!");
-await click("Ver mapa");
-await shot("map");
-await click("Acercar");
-await shot("turn");
-await click("Lanzar dado");
-for (let i = 0; i < 260; i++) {
-  let body = await p.locator("main").innerText();
-  if (i % 10 === 0) console.log(body.slice(-85));
-  if (body.includes("Exterior")) await click("Interior · ★ en 4");
-  if (body.includes("Comprar")) await click("Pasar");
-  if (body.includes("¡Vamos!")) {
-    await click("¡Vamos!");
-    await p.keyboard.down("ArrowUp");
-    await p.keyboard.press("Space");
-    await shot("arena");
-    await p.keyboard.up("ArrowUp");
+
+try {
+  await page.goto(URL_APP, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(500);
+  const meta = await page.evaluate(() => window.__FIESTA__);
+  if (!meta || meta.version !== "2.0.0") {
+    throw new Error("Versión inesperada: " + JSON.stringify(meta));
   }
-  if (body.includes("Fin del reto")) {
-    await shot("scores");
-    await click("Continuar");
-    finished = true;
-    await shot("win");
-    console.log(await p.locator("main").innerText());
-    break;
+  await shot("home");
+
+  await clickExact("Jugar");
+  await shot("setup");
+
+  await clickExact("Exprés");
+  await clickExact("¡Empezar!");
+
+  // Wait for board turn HUD
+  await page
+    .getByRole("button", { name: "Lanzar dado", exact: true })
+    .waitFor({ timeout: 45000 });
+  sawBoard = true;
+  await shot("board");
+
+  // Test map zoom toggle
+  await clickExact("Ver mapa");
+  await shot("map");
+  await clickExact("Acercar");
+  await clickExact("Lanzar dado");
+
+  // Play through the Express match (board turns -> minigame -> results -> ceremony)
+  for (let i = 0; i < 420; i++) {
+    const state = await page.evaluate(() => ({
+      phase: window.__FIESTA__?.phase,
+      text: document.querySelector("main")?.innerText || "",
+      buttons: Array.from(document.querySelectorAll("main button"))
+        .filter((b) => !b.disabled)
+        .map((b) => b.innerText.trim()),
+    }));
+
+    if (i % 15 === 0) {
+      console.log(
+        `[desktop i=${i} phase=${state.phase}] btns=${state.buttons.join(" | ")}`,
+      );
+    }
+
+    // Handle branch choice
+    const branchBtn = state.buttons.find((b) => b.includes("Atajo interior"));
+    if (branchBtn) {
+      await clickExact(branchBtn);
+      continue;
+    }
+
+    // Handle star purchase
+    const starBtn = state.buttons.find((b) => b.startsWith("Comprar ★"));
+    if (starBtn) {
+      await clickExact(starBtn);
+      continue;
+    }
+
+    // Handle shop
+    if (state.text.includes("Tienda del Patio") && state.buttons.includes("Pasar")) {
+      await clickExact("Pasar");
+      continue;
+    }
+
+    // Start minigame
+    if (state.buttons.includes("¡Vamos!")) {
+      await clickExact("¡Vamos!");
+      sawMini = true;
+      // Actively play using WASD + dash + jump!
+      await page.keyboard.down("KeyW");
+      await page.keyboard.down("KeyD");
+      await page.waitForTimeout(900);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(600);
+      await page.keyboard.press("ShiftLeft");
+      await shot("mini");
+      await page.keyboard.up("KeyW");
+      await page.keyboard.up("KeyD");
+      await page.keyboard.down("KeyA");
+      await page.waitForTimeout(900);
+      await page.keyboard.press("Space");
+      await page.keyboard.up("KeyA");
+      continue;
+    }
+
+    // Keep moving occasionally during minigame play
+    if (state.phase === "play") {
+      if (i % 4 === 0) {
+        await page.keyboard.down("KeyS");
+        await page.waitForTimeout(350);
+        await page.keyboard.press("Space");
+        await page.keyboard.up("KeyS");
+      } else if (i % 4 === 2) {
+        await page.keyboard.down("KeyD");
+        await page.waitForTimeout(350);
+        await page.keyboard.press("ShiftLeft");
+        await page.keyboard.up("KeyD");
+      }
+      await page.waitForTimeout(600);
+      continue;
+    }
+
+    // Minigame round results
+    if (state.text.includes("Fin del reto") && state.buttons.includes("Continuar")) {
+      await clickExact("Continuar");
+      continue;
+    }
+
+    // Award ceremony steps
+    if (state.phase === "ceremony") {
+      sawCeremony = true;
+      if (state.buttons.includes("Revelar premios")) {
+        await clickExact("Revelar premios");
+        continue;
+      }
+      if (state.buttons.includes("Siguiente")) {
+        await clickExact("Siguiente");
+        continue;
+      }
+      if (state.buttons.includes("Jugar de nuevo")) {
+        await shot("ceremony");
+        finished = true;
+        console.log("CEREMONY FINAL:", state.text.replace(/\s+/g, " ").trim());
+        break;
+      }
+    }
+
+    await page.waitForTimeout(550);
   }
-  await p.waitForTimeout(700);
+} finally {
+  await browser.close();
 }
-await browser.close();
-if (!finished || errors.length) throw Error("Recorrido incompleto " + errors);
+
+if (!sawBoard || !sawMini || !sawCeremony || !finished) {
+  throw new Error(
+    `Recorrido desktop incompleto: board=${sawBoard} mini=${sawMini} ceremony=${sawCeremony} finished=${finished}`,
+  );
+}
+if (errors.length) {
+  throw new Error("Errores desktop: " + errors.join(" | "));
+}
+console.log("OK escritorio: partida Exprés completa + ceremonia 3D sin errores ni tráfico dinámico.");

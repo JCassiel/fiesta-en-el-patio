@@ -1,8 +1,9 @@
 import { chromium } from "playwright-core";
+import { findChrome } from "./chrome.mjs";
 import { watchNetwork } from "./network.mjs";
 
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: findChrome(),
   args: ["--no-sandbox"],
 });
 try {

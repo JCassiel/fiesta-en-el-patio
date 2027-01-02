@@ -1,21 +1,46 @@
-# Fiesta en el Patio
+# Fiesta en el Patio · v2.0 (Gran Verbena 3D)
 
-Juego local en español. La portada abre la edición 3D para una persona contra tres rivales. Desde Jugar también se puede abrir la versión clásica para 1–4 personas con sus tableros, logros y preferencias originales.
+Juego fiesta 3D original en español, inspirado en la diversión de tablero y arenas físicas, con identidad propia (sin copiar personajes, nombres ni assets externos). Todo corre en el cliente sin tráfico dinámico ni servidor backend. La versión clásica (`clasico.html`) para 1–4 personas permanece disponible desde el menú de configuración.
 
-## Jugar
+## Qué trae la v2.0.0
 
-Elige personaje y duración (1, 3 u 8 rondas). Lanza el dado y elige entre los caminos exterior e interior. Al pasar por una estrella se canjean automáticamente 10 monedas. En las rondas pares las casillas de monedas pagan el doble. Las botas de la tienda se guardan hasta que decidas sumar tres pasos a una tirada. Al terminar gana quien tenga más estrellas y, en caso de empate, más monedas.
+- **Tablero 3D vivo**: patio colonial con anillo exterior de 36 casillas + 3 atajos interiores ramificados, fuente central con chorros de agua animados, guirnaldas de papel picado en movimiento, pétalos flotantes, faroles nocturnos y transición día → atardecer → noche de verbena.
+- **Piñata Estelar itinerante y dado 3D**: la estrella dorada con haz vertical se muda entre 6 pedestales; el dado 3D gira sobre el jugador.
+- **Tienda de objetos**: `Dado Turbo +4`, `Dado Doble (2×🎲)`, `Imán de Monedas` y `Cohete Bribón` (con animación 3D en el patio).
+- **4 personajes originales con bots por dificultad** (`Relajado`, `Normal`, `Feroz`): Chispa (Atrevido), Lila (Estratega), Pipo (Saltarín) y Mimo (Caótico). En el tablero usan BFS para calcular la ruta más corta a la estrella.
+- **5 minijuegos con física divertida** (22 s c/u):
+  1. **¡Rey del Tablón!** — Knockout sumo en plataforma que se encoge en dos oleadas.
+  2. **¡Piñata Explosiva!** — Papa caliente con bomba de mecha chispeante y postes rebotadores.
+  3. **¡Baldosas Locas!** — Cuadrícula 7×7 de talavera colapsable con monedas y saltos.
+  4. **¡Fiebre de Piñatas!** — Rompe piñatas colgantes para soltar lluvias de monedas y gemas.
+  5. **¡Lluvia de Barriles y Corona!** — Corona móvil + barriles rodantes que se esquivan saltando.
+- **Ceremonia de Premiación 3D**: podio nocturno escalonado, reflector, Estrellas Extra con redoble de tambor y fuegos artificiales.
+- **Controles escritorio y móvil**: WASD / Flechas o palanca táctil izquierda; `Espacio` o `¡PUM!` para embestir; `Shift` / `E` o `Saltar` para brincar; `Esc` para pausa.
 
-Cada ronda acaba en una arena de 20 segundos. Muévete con WASD, flechas o palanca táctil y pulsa espacio o Impulso para acelerar. En Arcade puedes practicar cualquiera de los tres retos por separado. Esc abre la pausa. El juego 3D necesita WebGL 2 y conserva la partida en memoria hasta salir o recargar.
+## Desarrollo y pruebas
 
-## Desarrollo
+```bash
+npm ci
+npm run build      # empaqueta src/main.js -> public/fiesta.js
+```
 
-El directorio public contiene una compilación lista para servir. Con Node 24, ejecuta npm ci y npm run build tras modificar src/main.js (interacción, turnos y simulación) o src/world.js (modelos y escenarios). Usa python3 -m http.server 8173 --directory public para jugar en http://localhost:8173.
+Para probar en local:
 
-Con el servidor activo y Chromium en /usr/bin/chromium, npm test recorre una partida exprés y prueba las otras dos arenas en vista móvil con Playwright. Las capturas se guardan en /tmp. El renderizado por software puede tardar varios minutos.
+```bash
+python3 -m http.server 8173 --directory public
+npm test           # ejecuta classic.mjs, test.mjs (escritorio) y mobile.mjs (5 minijuegos)
+```
+
+`chrome.mjs` detecta automáticamente Chromium o Google Chrome (también acepta `CHROME_PATH`). Las capturas se guardan en `/tmp/`.
 
 ## Despliegue
 
-Se mantiene el Worker fiesta-en-el-patio y su dominio personalizado en wrangler.toml. Comprueba el paquete con npx wrangler deploy --dry-run. Para publicar usa npx wrangler deploy con una sesión de Cloudflare autorizada para el Worker y el dominio cassielrom.com. Comprueba la edición publicada con curl -fsS https://fiesta.cassielrom.com/ | grep 'Festival 3D' y compara el SHA-256 de /fiesta.js con public/fiesta.js.
+El Worker `fiesta-en-el-patio` y su dominio `fiesta.cassielrom.com` están definidos en `wrangler.toml`.
 
-Lilita One y Nunito se distribuyen con sus licencias OFL. Three.js se distribuye bajo licencia MIT. Los modelos y los efectos son procedurales. La portada y sus retratos se generaron para esta edición.
+```bash
+npx wrangler deploy --dry-run
+npx wrangler deploy
+curl -fsS https://fiesta.cassielrom.com/ | grep 'Festival 3D'
+```
+
+Licencias: Lilita One y Nunito bajo OFL; Three.js bajo MIT. Modelos, física, animaciones y audio procedural creados para esta edición.
