@@ -9,7 +9,7 @@ import {
   hemi,
   lanternLight,
 } from "./world.js";
-import { sfx } from "./audio.js";
+import { sfx, music } from "./audio.js";
 
 export async function runCeremony({
   players,
@@ -23,18 +23,22 @@ export async function runCeremony({
   onHome,
 }) {
   setPhase("ceremony");
+  music.play("ceremony");
   boardGroup.visible = false;
   arenaGroup.visible = false;
   ceremonyGroup.visible = true;
   scene.background.setHex(0x13224c);
+  if (scene.fog) {
+    scene.fog.color.setHex(0x13224c);
+    scene.fog.density = 0.008;
+  }
   sun.color.setHex(0xd6e0ff);
   sun.intensity = 1.4;
   hemi.intensity = 1.25;
-  lanternLight.intensity = 35;
+  lanternLight.intensity = 38;
 
   const spots = buildCeremonyStage();
 
-  // Line players on stage in current provisional order
   const orderPre = [...players].sort(
     (a, b) => b.stars * 1000 + b.cash - (a.stars * 1000 + a.cash),
   );
@@ -49,17 +53,15 @@ export async function runCeremony({
     p.mood = 0;
   });
 
-  // Helper fireworks burst
   const fireworkColors = [0xffe042, 0xff49a0, 0x3ec2ff, 0x5be86b, 0xff8a3d];
   function launchFirework(x = (Math.random() - 0.5) * 9, y = 5.5 + Math.random() * 2) {
     fx.particles.emit(
       { x, y, z: -2.2 + Math.random() * 2 },
       fireworkColors,
-      { amount: 24, speed: 7.5, up: 4.5, size: 0.2, life: 1.0, grav: 7 },
+      { amount: 26, speed: 7.5, up: 4.5, size: 0.2, life: 1.0, grav: 7 },
     );
   }
 
-  // Intro card
   launchFirework(0, 6.2);
   sfx.drumroll();
   renderCard(
@@ -70,16 +72,14 @@ export async function runCeremony({
   await sleep(0.5);
   await waitForButton("Revelar premios", "gold");
 
-  // Compute Bonus Stars
   const bonusAwards = [];
   if (modeDef.bonusStars >= 1) {
     const maxMini = Math.max(...players.map((p) => p.miniTotal || 0));
-    const miniWinners = players.filter((p) => (p.miniTotal || 0) === maxMini);
     bonusAwards.push({
       title: "Estrella de Minijuegos",
       icon: "🎮",
       reason: `Mayor puntaje en arenas (${maxMini} pts)`,
-      winners: miniWinners,
+      winners: players.filter((p) => (p.miniTotal || 0) === maxMini),
     });
   }
   if (modeDef.bonusStars >= 2) {
@@ -102,14 +102,13 @@ export async function runCeremony({
     }
   }
 
-  // Reveal each bonus star with drumroll & spotlight
   for (const award of bonusAwards) {
     sfx.drumroll();
     renderCard(
       `${award.icon} ${award.title}`,
       `<p>${award.reason}</p><p class="reveal-names">🥁 ¡Y la gana…</p>`,
     );
-    await sleep(0.85);
+    await sleep(0.8);
     award.winners.forEach((w) => {
       w.bonusStars = (w.bonusStars || 0) + 1;
       w.stars += 1;
@@ -132,7 +131,6 @@ export async function runCeremony({
     award.winners.forEach((w) => (w.mood = 0));
   }
 
-  // Final podium ranking
   const finalRank = [...players].sort(
     (a, b) =>
       b.stars * 10000 + b.cash * 10 + (b.miniTotal || 0) -
@@ -175,7 +173,7 @@ export async function runCeremony({
     )
     .join("");
 
-  const action = await new Promise((resolve) => {
+  return await new Promise((resolve) => {
     renderCard(
       headline,
       `<table class="podium-table"><thead><tr><th></th><th>Vecino</th><th>Estrellas</th><th>Monedas</th><th>Arenas</th></tr></thead><tbody>${rowsHtml}</tbody></table>`,
@@ -184,6 +182,4 @@ export async function runCeremony({
       { onRestart, onHome },
     );
   });
-
-  return action;
 }

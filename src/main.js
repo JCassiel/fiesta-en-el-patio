@@ -3,6 +3,7 @@ import {
   VERSION,
   BUILD_LABEL,
   CHARACTERS,
+  MAPS,
   ITEMS,
   ITEM_ORDER,
   MINIGAMES,
@@ -11,7 +12,7 @@ import {
   REWARDS,
   TILE_TYPES,
 } from "./config.js";
-import { sfx, isSoundOn, toggleSound } from "./audio.js";
+import { sfx, music, isSoundOn, toggleSound } from "./audio.js";
 import { createActor } from "./actors.js";
 import {
   createParticles,
@@ -30,13 +31,12 @@ import {
   initRenderer,
   resize,
   tiles,
-  branches,
   starSpots,
   activeStarSpot,
   setActiveStarSpot,
   getNextOptions,
   stepsToTile,
-  buildBoard,
+  loadBoardMap,
   showDiceRoll,
   hideDice,
   launchRocket,
@@ -54,7 +54,6 @@ const $ = (s) => document.querySelector(s);
 const main = $("main");
 const nav = $("nav");
 const dialog = $("dialog");
-const canvas = $("canvas");
 const rand = (n) => Math.floor(Math.random() * n);
 
 let players = [];
@@ -62,8 +61,10 @@ let allActors = [];
 let fx = null;
 let miniCtrl = null;
 let choice = 0;
+let mapIdx = 0; // 0: patio, 1: mercado, 2: azotea
 let modeIdx = 1; // default Fiesta (3 rounds)
 let diffIdx = 1; // default Normal
+let mapDef = MAPS[mapIdx];
 let modeDef = MODES[modeIdx];
 let diffDef = DIFFICULTIES[diffIdx];
 
@@ -82,6 +83,7 @@ let focus = new V();
 let boardMarker = null;
 let fireworkTimer = 0;
 let starMovesCount = 0;
+let ready3D = false;
 
 // Input state
 const keys = {};
@@ -89,16 +91,18 @@ let stick = [0, 0];
 let queuedDash = false;
 let queuedJump = false;
 
-// Read-only debug/inspection hook for automated tests
 function syncDebug() {
   window.__FIESTA__ = {
     version: VERSION,
     phase,
+    mapId: mapDef.id,
+    mapName: mapDef.name,
     round,
     totalRounds: modeDef.rounds,
     minigame: activeMiniId,
     minigameName: MINIGAMES[activeMiniId]?.name || "",
     starSpot: activeStarSpot,
+    playersCount: players.length || allActors.length,
   };
   updateNav();
 }
@@ -119,6 +123,7 @@ function btn(text, fn, style = "", parent = main, label) {
   b.innerHTML = text;
   b.className = style;
   if (label) b.setAttribute("aria-label", label);
+  b.onpointerenter = () => sfx.hover();
   b.onclick = () => {
     sfx.click();
     fn();
@@ -148,10 +153,9 @@ function showModal(isPause) {
   dialog.innerHTML =
     `<h2>${isPause ? "Pausa" : "Cómo jugar"}</h2>` +
     `<p class="modal-ver">${BUILD_LABEL}</p>` +
-    `<p>En el <strong>tablero 3D vivo</strong> compites contra 3 rivales con personalidad propia. Lanza el dado, usa objetos de la tienda y elige caminos en las bifurcaciones para llegar a la <strong>Piñata Estelar ★</strong>.</p>` +
-    `<p><strong>Casillas:</strong> + monedas (×2 en ronda final) · ! peligro · ? suerte · ◆ tienda · ⚔ duelo · ✿ verbena · » trampolín.</p>` +
-    `<p><strong>5 Minijuegos con física:</strong> muévete con WASD, flechas o palanca táctil. Usa <strong>Espacio / ¡PUM!</strong> para embestir y <strong>Shift / Saltar</strong> para brincar.</p>` +
-    `<p>Al final llega la <strong>Ceremonia de Premiación 3D</strong> con Estrellas Extra y podio nocturno con fuegos artificiales.</p>`;
+    `<p>Elige entre <strong>3 mapas 3D vivos</strong>: Patio Colonial, Mercado Nocturno y Azotea de la Feria. Lanza el dado, usa objetos de la tienda y busca la <strong>Piñata Estelar ★</strong>.</p>` +
+    `<p><strong>9 Minijuegos con física:</strong> WASD, flechas o palanca táctil. <strong>Espacio / ¡PUM!</strong> para embestir o disparar, <strong>Shift / Saltar</strong> para brincar.</p>` +
+    `<p>Al final celebra la <strong>Ceremonia de Premiación 3D</strong> con Estrellas Extra, música festiva y fuegos artificiales.</p>`;
   btn(
     isPause ? "Continuar" : "Entendido",
     () => dialog.close(),
@@ -184,31 +188,105 @@ function setPanel(title, html = "", cls = "veil") {
   return $("section");
 }
 
+function positionShowcaseActors() {
+  if (!allActors.length) return;
+  const isPortrait = window.innerWidth < window.innerHeight;
+  const spots = isPortrait
+    ? [
+        [-2.05, 0.3, 6.2],
+        [-0.68, 0.3, 5.7],
+        [0.68, 0.3, 5.7],
+        [2.05, 0.3, 6.2],
+      ]
+    : [
+        [0.15, 0.3, 6.2],
+        [1.55, 0.3, 5.5],
+        [2.95, 0.3, 5.6],
+        [4.35, 0.3, 6.3],
+      ];
+  allActors.forEach((a, i) => {
+    a.resetPhysics();
+    a.root.visible = true;
+    a.crown.visible = false;
+    a.ring.visible = i === choice;
+    const [x, y, z] = spots[i];
+    a.root.position.set(x, y, z);
+    a.root.rotation.y = isPortrait ? 0.12 * (1.5 - i) : -0.18;
+    a.mood = i === choice ? 1 : 0;
+  });
+}
+
+function init3DIfNeeded() {
+  if (ready3D) return true;
+  try {
+    initRenderer();
+    loadBoardMap(MAPS[mapIdx].id);
+    fx = {
+      particles: createParticles(scene, 84),
+      shockwaves: createShockwaves(scene, 14),
+    };
+    allActors = CHARACTERS.map((_, i) => createActor(i, scene));
+    boardMarker = new Mesh(
+      new RingGeometry(0.56, 0.72, 32),
+      new MeshBasicMaterial({ color: 0xff2064, transparent: true, opacity: 0.9 }),
+    );
+    boardMarker.rotation.x = -Math.PI / 2;
+    scene.add(boardMarker);
+    ready3D = true;
+    if (!loopRunning) {
+      loopRunning = true;
+      lastFrame = performance.now();
+      requestAnimationFrame(loop);
+    }
+    return true;
+  } catch (e) {
+    console.warn("WebGL no disponible para portada 3D:", e);
+    return false;
+  }
+}
+
 function renderHome() {
   phase = "home";
-  syncDebug();
-  canvas.style.visibility = "hidden";
-  main.className = "";
-  updateNav();
+  music.play("menu");
+  if (init3DIfNeeded()) {
+    boardGroup.visible = true;
+    arenaGroup.visible = false;
+    ceremonyGroup.visible = false;
+    positionShowcaseActors();
+  }
+  main.className = "home-screen";
   main.innerHTML =
     `<div class="hero">` +
     `<div class="ver-badge">${BUILD_LABEL}</div>` +
     `<h1><span>Fiesta</span><small>EN EL</small>Patio</h1>` +
     `</div>`;
-  btn(icon("play") + " Jugar", renderSetup, "gold", $(".hero"));
+  btn(icon("play") + " Jugar", () => { sfx.swoosh(); renderSetup(); }, "gold", $(".hero"));
   btn(icon("book") + " Cómo jugar", () => showModal(false), "", $(".hero"));
+  syncDebug();
 }
 
 function renderSetup() {
   phase = "setup";
-  syncDebug();
+  mapDef = MAPS[mapIdx];
   modeDef = MODES[modeIdx];
   diffDef = DIFFICULTIES[diffIdx];
+  if (ready3D) {
+    boardGroup.visible = true;
+    arenaGroup.visible = false;
+    ceremonyGroup.visible = false;
+    loadBoardMap(mapDef.id);
+    positionShowcaseActors();
+  }
+  music.play(mapDef.music);
+
   const s = setPanel(
     "Arma tu Verbena",
-    `<div class="row chars"></div>` +
+    `<div class="group-label">Personaje</div>` +
+      `<div class="row chars"></div>` +
       `<p class="char-meta"><strong>${CHARACTERS[choice].name}</strong> · ${CHARACTERS[choice].species} (${CHARACTERS[choice].trait}) — ${CHARACTERS[choice].short}</p>` +
-      `<div class="group-label">Modo de juego</div><div id="modes" class="pill-row"></div>` +
+      `<div class="group-label">Mapa 3D</div>` +
+      `<div id="maps" class="map-grid"></div>` +
+      `<div class="group-label">Modo</div><div id="modes" class="pill-row"></div>` +
       `<div class="group-label">Dificultad de bots</div><div id="diffs" class="pill-row"></div>` +
       `<p id="about"></p>` +
       `<div id="actions" class="actions-row"></div>`,
@@ -219,12 +297,30 @@ function renderSetup() {
       `<img src="${ch.avatar}" alt=""><span>${ch.name}</span>`,
       () => {
         choice = i;
+        if (allActors[i]) {
+          allActors[i].vy = 5;
+          allActors[i].squash = 0.6;
+        }
         renderSetup();
       },
       "",
       $(".chars"),
     );
     b.setAttribute("aria-pressed", String(i === choice));
+  });
+
+  MAPS.forEach((mp, i) => {
+    const b = btn(
+      `<span>${mp.icon}</span><strong>${mp.short}</strong><small>${mp.timeLabel}</small>`,
+      () => {
+        mapIdx = i;
+        sfx.swoosh();
+        renderSetup();
+      },
+      "map-card",
+      $("#maps"),
+    );
+    b.setAttribute("aria-pressed", String(i === mapIdx));
   });
 
   MODES.forEach((m, i) => {
@@ -254,8 +350,8 @@ function renderSetup() {
   });
 
   $("#about").textContent = modeDef.rounds
-    ? `${modeDef.rounds} ronda${modeDef.rounds > 1 ? "s" : ""} · Estrella cuesta ${modeDef.starCost} 🪙 · ${modeDef.bonusStars} Estrella${modeDef.bonusStars > 1 ? "s" : ""} Extra`
-    : "Elige cualquiera de los 5 minijuegos con física 3D";
+    ? `${mapDef.name}: ${mapDef.desc} · ${modeDef.rounds} ronda${modeDef.rounds > 1 ? "s" : ""} · ★ ${modeDef.starCost} 🪙`
+    : "Elige cualquiera de los 9 minijuegos con física 3D";
 
   if (modeDef.rounds) {
     btn("¡Empezar!", () => startGame(0), "gold", $("#actions"));
@@ -264,7 +360,13 @@ function renderSetup() {
     list.className = "arcade-grid";
     s.insertBefore(list, $("#actions"));
     MINIGAMES.forEach((mg, i) => {
-      btn(`${mg.icon} ${mg.short}`, () => startGame(i), "gold", list);
+      const badge = mg.isNew ? '<span class="new-tag">NUEVO</span>' : "";
+      btn(
+        `<span>${mg.icon} ${mg.short}</span>${badge}`,
+        () => startGame(i),
+        "gold",
+        list,
+      );
     });
   }
 
@@ -273,7 +375,7 @@ function renderSetup() {
     "beforeend",
     `<p class="classic-link"><a href="clasico.html">Versión clásica · 1–4 jugadores</a></p>`,
   );
-  updateNav();
+  syncDebug();
 }
 
 function renderHud() {
@@ -288,7 +390,7 @@ function updateHud() {
   const isMini = phase === "play";
   const badge = isMini
     ? `<span class="timer-pill">${Math.ceil(left)} s</span>`
-    : `<span class="timer-pill">Ronda ${round}/${modeDef.rounds}</span>`;
+    : `<span class="timer-pill">${mapDef.icon} R${round}/${modeDef.rounds}</span>`;
 
   hud.innerHTML =
     badge +
@@ -339,7 +441,7 @@ function ask(title, opts) {
 }
 
 function spotOnTile(p) {
-  const tile = tiles[p.pos];
+  const tile = tiles[p.pos] || tiles[0];
   const idx = players.indexOf(p);
   return new V(
     tile.x + ((idx % 2) - 0.5) * 1.15,
@@ -357,48 +459,26 @@ function updateBoardCrowns() {
 
 function relocateStarSpot() {
   const choices = starSpots.filter((s) => s !== activeStarSpot);
+  if (!choices.length) return;
   const nextSpot = choices[(starMovesCount++) % choices.length];
   setActiveStarSpot(nextSpot);
 }
 
-async function ensure3D() {
-  if (renderer) return true;
-  setPanel("Preparando el patio 3D…");
-  await new Promise((r) => setTimeout(r, 40));
-  try {
-    initRenderer();
-    buildBoard();
-    fx = {
-      particles: createParticles(scene, 72),
-      shockwaves: createShockwaves(scene, 12),
-    };
-    allActors = CHARACTERS.map((_, i) => createActor(i));
-    boardMarker = new Mesh(
-      new RingGeometry(0.56, 0.72, 32),
-      new MeshBasicMaterial({ color: 0xff2064, transparent: true, opacity: 0.9 }),
-    );
-    boardMarker.rotation.x = -Math.PI / 2;
-    scene.add(boardMarker);
-    return true;
-  } catch (e) {
-    console.error(e);
+async function startGame(initialMini = 0) {
+  mapDef = MAPS[mapIdx];
+  modeDef = MODES[modeIdx];
+  diffDef = DIFFICULTIES[diffIdx];
+
+  if (!init3DIfNeeded()) {
     setPanel(
       "No se pudo iniciar 3D",
       `Activa WebGL 2 o abre <a href="clasico.html">la versión clásica</a>`,
     );
-    return false;
+    return;
   }
-}
 
-async function startGame(initialMini = 0) {
-  modeDef = MODES[modeIdx];
-  diffDef = DIFFICULTIES[diffIdx];
-  const ok = await ensure3D();
-  if (!ok) return;
+  loadBoardMap(mapDef.id);
 
-  canvas.style.visibility = "visible";
-
-  // Build players array with chosen character at index 0
   players = CHARACTERS.map((_, i) => {
     const id = (choice + i) % 4;
     const act = allActors[id];
@@ -432,25 +512,17 @@ async function startGame(initialMini = 0) {
   wide = false;
   festivalUntil = 0;
   hideDice();
-  updateNav();
 
-  if (!loopRunning) {
-    loopRunning = true;
-    lastFrame = performance.now();
-    requestAnimationFrame(loop);
-  }
-
-  // Arcade mode: jump straight into chosen minigame
   if (!modeDef.rounds) {
     await runMinigame(initialMini);
     showArcadeFinish();
     return;
   }
 
-  // Full board party loop
   const miniOffset = rand(MINIGAMES.length);
   for (; round <= modeDef.rounds; round++) {
     phase = "board";
+    music.play(mapDef.music);
     syncDebug();
     boardGroup.visible = true;
     arenaGroup.visible = false;
@@ -471,7 +543,7 @@ async function startGame(initialMini = 0) {
     const isFinalRound = round === modeDef.rounds && modeDef.rounds > 1;
     if (isFinalRound) {
       say("¡Ronda final! Casillas + pagan ×2");
-      await sleep(1.1);
+      await sleep(0.95);
     }
 
     for (const p of players) {
@@ -484,7 +556,6 @@ async function startGame(initialMini = 0) {
     await runMinigame(mgId);
   }
 
-  // 3D Award Ceremony!
   await runCeremony({
     players,
     modeDef,
@@ -507,7 +578,7 @@ async function startGame(initialMini = 0) {
         }, "gold", row);
         btn("Volver al inicio", () => {
           resolve("home");
-          location.reload();
+          renderHome();
         }, "", row);
       }
     },
@@ -520,7 +591,7 @@ async function startGame(initialMini = 0) {
   });
 }
 
-async function useBoardItem(p, human) {
+async function useBoardItem(p) {
   const key = p.item;
   if (!key) return null;
   const item = ITEMS[key];
@@ -529,21 +600,15 @@ async function useBoardItem(p, human) {
 
   if (key === "turbo") {
     say(`${p.name} usa ${item.icon} Dado Turbo (+4)`);
-    fx.particles.emit(p.root.position, 0xffe042, {
-      amount: 14,
-      speed: 5,
-      up: 5,
-      size: 0.14,
-      life: 0.5,
-    });
+    fx.particles.emit(p.root.position, 0xffe042, { amount: 14, speed: 5, up: 5, size: 0.14, life: 0.5 });
     sfx.whoosh();
-    await sleep(0.55);
+    await sleep(0.5);
     return { bonus: 4, double: false };
   }
   if (key === "double") {
     say(`${p.name} usa ${item.icon} Dado Doble`);
     sfx.boing();
-    await sleep(0.5);
+    await sleep(0.45);
     return { bonus: 0, double: true };
   }
   if (key === "magnet") {
@@ -555,17 +620,11 @@ async function useBoardItem(p, human) {
       stolen += take;
     });
     p.cash += stolen;
-    fx.particles.emit(p.root.position, 0xffd226, {
-      amount: 18,
-      speed: 6,
-      up: 6,
-      size: 0.16,
-      life: 0.6,
-    });
+    fx.particles.emit(p.root.position, 0xffd226, { amount: 18, speed: 6, up: 6, size: 0.16, life: 0.6 });
     sfx.coin();
     say(`${p.name} activó el Imán: +${stolen} 🪙`);
     updateHud();
-    await sleep(1.1);
+    await sleep(1.0);
     return null;
   }
   if (key === "rocket") {
@@ -583,19 +642,13 @@ async function useBoardItem(p, human) {
     p.cash += steal;
     target.stunUntil = t + 1.4;
     target.mood = -1;
-    fx.particles.emit(target.root.position, [0xff3b5c, 0xffd226, 0xffffff], {
-      amount: 22,
-      speed: 8,
-      up: 7,
-      size: 0.2,
-      life: 0.7,
-    });
+    fx.particles.emit(target.root.position, [0xff3b5c, 0xffd226, 0xffffff], { amount: 22, speed: 8, up: 7, size: 0.2, life: 0.7 });
     fx.shockwaves.spawn(target.root.position, 0xff3b5c, 3.6, 0.35);
     sfx.boom();
     addShake(0.45);
     say(`¡BOOM! ${p.name} tomó ${steal} 🪙 de ${target.name}`);
     updateHud();
-    await sleep(1.15);
+    await sleep(1.05);
     target.mood = 0;
     return null;
   }
@@ -614,12 +667,11 @@ async function walkSteps(p, steps) {
       if (p === players[0]) {
         const pick = await ask(`Quedan ${remaining} pasos`, [
           `Exterior · ★ en ${dOut}`,
-          `Atajo interior · ★ en ${dIn}`,
+          `Atajo · ★ en ${dIn}`,
         ]);
         if (pick === 1) dest = opts.inner;
       } else {
-        const goIn = botChooseBranch(p, opts.outer, opts.inner, remaining, diffDef);
-        if (goIn) dest = opts.inner;
+        if (botChooseBranch(p, opts.outer, opts.inner, remaining, diffDef)) dest = opts.inner;
       }
     }
 
@@ -630,14 +682,13 @@ async function walkSteps(p, steps) {
     p.run = 1;
     p.root.rotation.y = Math.atan2(p.to.x - p.from.x, p.to.z - p.from.z);
     sfx.hop(steps - remaining);
-    await sleep(0.28);
+    await sleep(0.26);
     p.root.position.copy(p.to);
     p.from = null;
     p.run = 0;
     p.root.rotation.y = 0;
     remaining--;
 
-    // Check active Star Piñata purchase when passing or landing on it
     if (p.pos === activeStarSpot) {
       if (p.cash >= modeDef.starCost) {
         let buy = true;
@@ -652,25 +703,19 @@ async function walkSteps(p, steps) {
           p.cash -= modeDef.starCost;
           p.stars += 1;
           p.mood = 1;
-          fx.particles.emit(p.to, [0xffdf42, 0xff49a0, 0x3ec2ff], {
-            amount: 26,
-            speed: 7,
-            up: 8,
-            size: 0.2,
-            life: 0.9,
-          });
+          fx.particles.emit(p.to, [0xffdf42, 0xff49a0, 0x3ec2ff], { amount: 26, speed: 7, up: 8, size: 0.2, life: 0.9 });
           fx.shockwaves.spawn(p.to, 0xffdf42, 3.8, 0.45);
           sfx.star();
           updateBoardCrowns();
           updateHud();
           say(`¡${p.name} consiguió una Estrella! ★`);
           relocateStarSpot();
-          await sleep(1.1);
+          await sleep(1.0);
           p.mood = 0;
         }
       } else {
-        say(`Piñata Estelar · Te faltan ${modeDef.starCost - p.cash} 🪙`);
-        await sleep(0.7);
+        say(`Piñata Estelar · Faltan ${modeDef.starCost - p.cash} 🪙`);
+        await sleep(0.6);
       }
     }
   }
@@ -681,27 +726,19 @@ async function runBoardTurn(p, isFinalRound) {
   let rollBonus = 0;
   let rollDouble = false;
 
-  say(
-    (human ? "Tu turno" : `${p.name} · IA`) +
-      (isFinalRound ? " · ¡×2 en +!" : ""),
-  );
+  say((human ? "Tu turno" : `${p.name} · IA`) + (isFinalRound ? " · ¡×2 en +!" : ""));
 
   if (human) {
     let action;
     do {
-      const options = [
-        "Lanzar dado",
-        wide ? "Acercar" : "Ver mapa",
-      ];
-      if (p.item) {
-        options.push(`Usar ${ITEMS[p.item].icon} ${ITEMS[p.item].short}`);
-      }
+      const options = ["Lanzar dado", wide ? "Acercar" : "Ver mapa"];
+      if (p.item) options.push(`Usar ${ITEMS[p.item].icon} ${ITEMS[p.item].short}`);
       action = await ask(p.name, options);
       if (action === 1) {
         wide = !wide;
-        say(wide ? "Mapa del patio" : `Tu turno`);
+        say(wide ? `Mapa · ${mapDef.name}` : "Tu turno");
       } else if (action === 2 && p.item) {
-        const res = await useBoardItem(p, true);
+        const res = await useBoardItem(p);
         if (res) {
           rollBonus += res.bonus;
           rollDouble = rollDouble || res.double;
@@ -709,9 +746,9 @@ async function runBoardTurn(p, isFinalRound) {
       }
     } while (action === 1 || action === 2);
   } else {
-    await sleep(0.48);
+    await sleep(0.42);
     if (botShouldUseItem(p, players, diffDef)) {
-      const res = await useBoardItem(p, false);
+      const res = await useBoardItem(p);
       if (res) {
         rollBonus += res.bonus;
         rollDouble = rollDouble || res.double;
@@ -721,26 +758,22 @@ async function runBoardTurn(p, isFinalRound) {
 
   wide = false;
 
-  // Roll 3D dice
   const d1 = rand(6) + 1;
   const d2 = rollDouble ? rand(6) + 1 : 0;
   const total = d1 + d2 + rollBonus;
-  showDiceRoll(p.root.position, d1, 0.55);
+  showDiceRoll(p.root.position, d1, 0.5);
+  sfx.diceTick();
+  await sleep(0.24);
   sfx.diceTick();
   await sleep(0.28);
-  sfx.diceTick();
-  await sleep(0.32);
   sfx.diceLand();
-  say(
-    `${p.name} · 🎲 ${rollDouble ? `${d1}+${d2}` : d1}${rollBonus ? ` +${rollBonus}` : ""} = ${total}`,
-  );
-  await sleep(0.45);
+  say(`${p.name} · 🎲 ${rollDouble ? `${d1}+${d2}` : d1}${rollBonus ? ` +${rollBonus}` : ""} = ${total}`);
+  await sleep(0.42);
   hideDice();
 
   await walkSteps(p, total);
 
-  // Tile event resolution
-  const k = tiles[p.pos].k;
+  const k = tiles[p.pos]?.k ?? 0;
   let delta = 0;
   let msg = TILE_TYPES[k].name;
 
@@ -769,38 +802,33 @@ async function runBoardTurn(p, isFinalRound) {
       msg = "Brisa de fortuna";
     }
   } else if (k === 3) {
-    // Item shop
     const offered = ITEM_ORDER.slice(0, 3);
+    const discount = mapDef.id === "mercado" ? 1 : 0;
     if (p.item) {
       msg = "Ya llevas un objeto";
     } else if (human) {
-      const opts = offered.map((id) => ({
-        label: `${ITEMS[id].icon} ${ITEMS[id].short} · ${ITEMS[id].cost} 🪙`,
-        cls: p.cash >= ITEMS[id].cost ? "gold" : "",
-      }));
+      const opts = offered.map((id) => {
+        const c = Math.max(2, ITEMS[id].cost - discount);
+        return { label: `${ITEMS[id].icon} ${ITEMS[id].short} · ${c} 🪙`, cls: p.cash >= c ? "gold" : "" };
+      });
       opts.push({ label: "Pasar", cls: "" });
-      const ans = await ask("Tienda del Patio", opts);
+      const ans = await ask(discount ? "Puesto (Descuento)" : "Tienda del Patio", opts);
       if (ans < offered.length) {
         const chosen = ITEMS[offered[ans]];
-        if (p.cash >= chosen.cost) {
+        const c = Math.max(2, chosen.cost - discount);
+        if (p.cash >= c) {
           p.item = chosen.id;
-          delta = -chosen.cost;
+          delta = -c;
           msg = `Compraste ${chosen.icon} ${chosen.short}`;
-        } else {
-          msg = "No te alcanzan monedas";
-        }
-      } else {
-        msg = "Tienda visitada";
-      }
+        } else msg = "No te alcanzan monedas";
+      } else msg = "Tienda visitada";
     } else {
       const buyId = botShouldBuyItem(p, offered, modeDef.starCost, diffDef);
       if (buyId) {
         p.item = buyId;
-        delta = -ITEMS[buyId].cost;
+        delta = -Math.max(2, ITEMS[buyId].cost - discount);
         msg = `Compró ${ITEMS[buyId].icon} ${ITEMS[buyId].short}`;
-      } else {
-        msg = "Ahorra monedas";
-      }
+      } else msg = "Ahorra monedas";
     }
   } else if (k === 4) {
     const rival = players.filter((q) => q !== p)[rand(3)];
@@ -810,25 +838,28 @@ async function runBoardTurn(p, isFinalRound) {
     rival.cash -= delta;
     msg = `Duelo: ${p.name} ${a}–${b} ${rival.name}`;
   } else if (k === 5) {
+    // Map-specific special event!
     festivalUntil = t + 2.5;
-    players.forEach((q) => (q.cash += 3));
-    fx.particles.emit(p.root.position, [0xff49a0, 0xffe042, 0x3ec2ff], {
-      amount: 24,
-      speed: 7,
-      up: 8,
-      size: 0.18,
-      life: 0.85,
-    });
+    if (mapDef.id === "azotea") {
+      const bonus = 3 + rand(5);
+      delta = bonus;
+      msg = `🎡 ¡${mapDef.eventName}! +${bonus} 🪙`;
+    } else if (mapDef.id === "mercado") {
+      players.forEach((q) => (q.cash += 3));
+      msg = `🏮 ¡${mapDef.eventName}! Todos +3 🪙`;
+    } else {
+      players.forEach((q) => (q.cash += 3));
+      msg = `☀️ ¡${mapDef.eventName}! Todos +3 🪙`;
+    }
+    fx.particles.emit(p.root.position, [0xff49a0, 0xffe042, 0x3ec2ff], { amount: 24, speed: 7, up: 8, size: 0.18, life: 0.85 });
     sfx.star();
-    msg = "¡Verbena! Todos +3 🪙";
   } else if (k === 6) {
-    // Inactive star pedestal gives bonus coins
     delta = p.pos === activeStarSpot ? 0 : 2;
     msg = "Pedestal estelar";
   } else if (k === 7) {
     say("¡Trampolín! +3 pasos");
     sfx.boing();
-    await sleep(0.35);
+    await sleep(0.3);
     await walkSteps(p, 3);
     msg = "¡Gran salto!";
   }
@@ -837,13 +868,7 @@ async function runBoardTurn(p, isFinalRound) {
   p.cash += delta;
   p.mood = delta < 0 ? -1 : delta > 0 ? 1 : 0;
   if (delta > 0) {
-    fx.particles.emit(p.root.position, 0xffd226, {
-      amount: 10,
-      speed: 4,
-      up: 5,
-      size: 0.13,
-      life: 0.45,
-    });
+    fx.particles.emit(p.root.position, 0xffd226, { amount: 10, speed: 4, up: 5, size: 0.13, life: 0.45 });
     sfx.coin();
   } else if (delta < 0 && k !== 3) {
     sfx.sad();
@@ -852,13 +877,14 @@ async function runBoardTurn(p, isFinalRound) {
   updateBoardCrowns();
   updateHud();
   say(`${msg}${delta ? ` ${delta > 0 ? "+" : ""}${delta} 🪙` : ""}`);
-  await sleep(0.95);
+  await sleep(0.85);
   p.mood = 0;
 }
 
 async function runMinigame(id) {
   activeMiniId = id;
   phase = "intro";
+  music.play("minigame");
   syncDebug();
   boardGroup.visible = false;
   arenaGroup.visible = true;
@@ -874,7 +900,8 @@ async function runMinigame(id) {
     `${def.icon} ${def.name}`,
     `<p>${def.summary}</p>` +
       `<p class="mini-goal">${def.goal}</p>` +
-      `<p class="controls-hint">${def.duration} s · WASD / Flechas / Palanca · <strong>Espacio / ¡PUM!</strong> embestir · <strong>Shift / Saltar</strong> brincar</p>`,
+      `<p class="controls-hint">${def.duration} s · ${def.controls}</p>`,
+    "veil-soft",
   );
   await new Promise((resolve) => btn("¡Vamos!", resolve, "gold", sec));
 
@@ -888,7 +915,6 @@ async function runMinigame(id) {
   $(".bar")?.remove();
   say(def.name);
 
-  // Touch joystick (left)
   main.insertAdjacentHTML(
     "beforeend",
     `<div class="stick" aria-label="Palanca de movimiento"><i></i></div>`,
@@ -919,34 +945,13 @@ async function runMinigame(id) {
   joy.onpointercancel = resetStick;
   joy.onlostpointercapture = resetStick;
 
-  // Action buttons (right): ¡PUM! & Saltar
   const actionWrap = document.createElement("div");
   actionWrap.className = "touch-actions";
   main.append(actionWrap);
-  const jumpBtn = btn(
-    "Saltar",
-    () => {
-      queuedJump = true;
-    },
-    "jump",
-    actionWrap,
-  );
-  const dashBtn = btn(
-    "¡PUM!",
-    () => {
-      queuedDash = true;
-    },
-    "dash",
-    actionWrap,
-  );
-  jumpBtn.onpointerdown = (e) => {
-    e.preventDefault();
-    queuedJump = true;
-  };
-  dashBtn.onpointerdown = (e) => {
-    e.preventDefault();
-    queuedDash = true;
-  };
+  const jumpBtn = btn(id === 7 ? "Ráfaga" : "Saltar", () => { queuedJump = true; }, "jump", actionWrap);
+  const dashBtn = btn(id === 7 ? "¡Fuego!" : "¡PUM!", () => { queuedDash = true; }, "dash", actionWrap);
+  jumpBtn.onpointerdown = (e) => { e.preventDefault(); queuedJump = true; };
+  dashBtn.onpointerdown = (e) => { e.preventDefault(); queuedDash = true; };
 
   sfx.countdown(true);
 
@@ -954,7 +959,6 @@ async function runMinigame(id) {
     waiter = { isMini: true, resolve };
   });
 
-  // Minigame finished
   phase = "result";
   syncDebug();
   stick = [0, 0];
@@ -969,13 +973,7 @@ async function runMinigame(id) {
     p.root.rotation.y = 0;
     p.mood = p.score === ranking[0].score ? 1 : -1;
   });
-  fx.particles.emit(ranking[0].root.position, [0xffdf42, 0xff49a0, 0x3ec2ff], {
-    amount: 24,
-    speed: 7,
-    up: 8,
-    size: 0.2,
-    life: 0.85,
-  });
+  fx.particles.emit(ranking[0].root.position, [0xffdf42, 0xff49a0, 0x3ec2ff], { amount: 24, speed: 7, up: 8, size: 0.2, life: 0.85 });
   sfx.fanfare();
 
   if (modeDef.rounds) {
@@ -987,10 +985,7 @@ async function runMinigame(id) {
           `<td><strong>${p.score} pts</strong> · +${p.reward} 🪙</td></tr>`,
       )
       .join("");
-    const resSec = setPanel(
-      "Fin del reto",
-      `<table>${rows}</table>`,
-    );
+    const resSec = setPanel("Fin del reto", `<table>${rows}</table>`, "veil-soft");
     await new Promise((resolve) => btn("Continuar", resolve, "gold", resSec));
   }
 }
@@ -1010,6 +1005,7 @@ function showArcadeFinish() {
   const sec = setPanel(
     ranking[0] === players[0] ? "¡Ganaste el reto!" : `¡Gana ${ranking[0].name}!`,
     `<table>${rows}</table>`,
+    "veil-soft",
   );
   const row = document.createElement("div");
   row.className = "actions-row";
@@ -1019,7 +1015,7 @@ function showArcadeFinish() {
 }
 
 // ============================================================
-// MAIN RENDER & SIMULATION LOOP
+// MAIN LOOP & DYNAMIC CAMERA
 // ============================================================
 function loop(now) {
   requestAnimationFrame(loop);
@@ -1028,7 +1024,6 @@ function loop(now) {
   if (dialog.open || document.hidden) return;
   t += dt;
 
-  // Run minigame physics with fixed-ish substepping
   if (phase === "play" && miniCtrl) {
     const humanInput = {
       x:
@@ -1062,7 +1057,7 @@ function loop(now) {
       if (dashBtn && players[0]) {
         const rem = players[0].boostCool - t;
         dashBtn.disabled = rem > 0;
-        dashBtn.textContent = rem > 0 ? `${Math.ceil(rem)} s` : "¡PUM!";
+        dashBtn.textContent = rem > 0 ? `${Math.ceil(rem)} s` : activeMiniId === 7 ? "¡Fuego!" : "¡PUM!";
       }
       if (res.done && waiter?.isMini) {
         const doneFn = waiter.resolve;
@@ -1070,20 +1065,20 @@ function loop(now) {
         doneFn();
       }
     }
+  } else if (phase === "home" || phase === "setup") {
+    allActors.forEach((a) => a.pose(t, dt));
   } else if (phase === "board") {
     for (const p of players) {
       let jump = 0;
       if (p.from) {
-        const f = Math.min(1, (t - p.hopStart) / 0.28);
+        const f = Math.min(1, (t - p.hopStart) / 0.26);
         p.root.position.lerpVectors(p.from, p.to, f);
-        jump = Math.sin(f * Math.PI) * 0.9;
+        jump = Math.sin(f * Math.PI) * 0.92;
       }
       p.pose(t, dt, jump);
     }
   } else if (phase === "ceremony") {
-    for (const p of players) {
-      p.pose(t, dt);
-    }
+    for (const p of players) p.pose(t, dt);
     fireworkTimer -= dt;
     if (fireworkTimer <= 0) {
       fireworkTimer = 1.45;
@@ -1095,7 +1090,6 @@ function loop(now) {
     }
   }
 
-  // Board marker under active turn player
   if (boardMarker) {
     boardMarker.visible = phase === "board" && !wide && !!active;
     if (boardMarker.visible) {
@@ -1108,21 +1102,28 @@ function loop(now) {
     }
   }
 
-  // Update world animations, particles & shockwaves
   updateWorld(t, dt, round, modeDef.rounds || 1, festivalUntil);
   fx?.particles.update(dt);
   fx?.shockwaves.update(dt);
 
-  // Camera control with micro-shake
   const shake = consumeShake(dt);
-  if (phase === "board") {
+  const aspectPad = Math.min(camera.aspect, 1);
+
+  if (phase === "home" || phase === "setup") {
+    const isPortrait = camera.aspect < 1;
+    camera.position.set(
+      (isPortrait ? 0 : 0.4) + Math.sin(t * 0.25) * 0.85,
+      isPortrait ? 4.3 : 3.1,
+      isPortrait ? 15.8 : 12.6,
+    );
+    camera.lookAt(isPortrait ? 0 : 0.25, isPortrait ? -0.25 : 1.15, isPortrait ? 5.2 : 4.2);
+  } else if (phase === "board") {
     const target = wide
       ? new V(0, 0, 0)
       : active
         ? active.root.position.clone().add(new V(0, 0.9, 0))
         : new V();
     focus.lerp(target, 1 - Math.exp(-dt * 5.5));
-    const aspectPad = Math.min(camera.aspect, 1);
     const d = (wide ? 62 : 14.5) / Math.max(0.45, aspectPad);
     camera.position.set(
       focus.x + (wide ? 0 : Math.sin(t * 0.35) * 1.4) + shake.x,
@@ -1131,22 +1132,20 @@ function loop(now) {
     );
     camera.lookAt(focus);
   } else if (phase === "ceremony") {
-    const aspectPad = Math.min(camera.aspect, 1);
     const dist = 12.5 / Math.max(0.55, aspectPad);
-    camera.position.set(
-      Math.sin(t * 0.35) * 1.8 + shake.x,
-      3.8 + shake.y,
-      dist + shake.z,
-    );
+    camera.position.set(Math.sin(t * 0.35) * 1.8 + shake.x, 3.8 + shake.y, dist + shake.z);
     camera.lookAt(0.4, 2.2, 0.2);
+  } else if (activeMiniId === 7 && (phase === "intro" || phase === "play" || phase === "result" || phase === "end")) {
+    // Behind-the-cannons carnival gallery camera (wider on portrait mobile)
+    const d = (camera.aspect < 1 ? 21.5 : 14.8) / Math.max(0.6, aspectPad);
+    camera.position.set(shake.x, (camera.aspect < 1 ? 6.2 : 5.2) + shake.y, d * 0.88 + shake.z);
+    camera.lookAt(0, 1.9, -2.5);
   } else {
-    const aspectPad = Math.min(camera.aspect, 1);
-    const d = 22.0 / Math.max(0.52, aspectPad);
+    const d = (activeMiniId === 5 ? 25.0 : 22.0) / Math.max(0.52, aspectPad);
     camera.position.set(shake.x, d * 0.56 + shake.y, d * 0.78 + shake.z);
     camera.lookAt(0, 0.3, 0);
   }
 
-  // Adaptive pixel ratio fallback for slow software WebGL
   if (dt > 0.085 && renderer.getPixelRatio() > 0.7 && t > 1.5 && t < 8) {
     renderer.setPixelRatio(Math.max(0.65, renderer.getPixelRatio() * 0.88));
   }
@@ -1179,9 +1178,7 @@ window.onkeydown = (e) => {
     showModal(true);
   }
 };
-window.onkeyup = (e) => {
-  keys[e.code] = 0;
-};
+window.onkeyup = (e) => { keys[e.code] = 0; };
 window.onblur = () => {
   for (const k in keys) keys[k] = 0;
   stick = [0, 0];

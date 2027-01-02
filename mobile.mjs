@@ -2,13 +2,19 @@ import { chromium } from "playwright-core";
 import { findChrome } from "./chrome.mjs";
 import { watchNetwork } from "./network.mjs";
 
-const URL_APP = "http://localhost:8173";
-const MINIGAME_BTNS = [
-  "🥊 Rey del Tablón",
-  "💣 Piñata Explosiva",
-  "🧱 Baldosas Locas",
-  "🪅 Fiebre de Piñatas",
-  "👑 Barriles y Corona",
+const URL_APP = process.env.BASE_URL || "http://localhost:8173";
+const SHOT_PREFIX = process.env.SHOT_PREFIX || "v3_mobile";
+
+const MINIGAME_LABELS = [
+  "Rey del Tablón",
+  "Piñata Explosiva",
+  "Baldosas Locas",
+  "Fiebre de Piñatas",
+  "Barriles y Corona",
+  "Carrera Trampolín",
+  "Ritmo del Patio",
+  "Cañón de Confeti",
+  "Atrapaluz",
 ];
 
 const browser = await chromium.launch({
@@ -29,12 +35,14 @@ page.on("console", (m) => {
   if (m.type() === "error") errors.push("CONSOLE: " + m.text());
 });
 
+const tapContains = (text, timeout = 30000) =>
+  page.locator("button", { hasText: text }).first().tap({ timeout });
 const tapExact = (name, timeout = 30000) =>
   page.getByRole("button", { name, exact: true }).tap({ timeout });
 const shot = async (name) => {
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(420);
   await page.screenshot({
-    path: `/tmp/mobile_${name}.jpg`,
+    path: `/tmp/${SHOT_PREFIX}_${name}.jpg`,
     type: "jpeg",
     quality: 80,
   });
@@ -57,23 +65,22 @@ function overlaps(a, b) {
 }
 
 try {
-  for (let i = 0; i < MINIGAME_BTNS.length; i++) {
-    const label = MINIGAME_BTNS[i];
+  for (let i = 0; i < MINIGAME_LABELS.length; i++) {
+    const label = MINIGAME_LABELS[i];
     await page.goto(URL_APP, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(450);
     if (i === 0) await shot("home");
 
     await tapExact("Jugar");
+    if (i === 0) await shot("setup");
     if (i % 2 === 1) await tapExact("Pipo");
     await tapExact("Arcade");
-    await tapExact(label);
-    await page
-      .getByRole("button", { name: "¡Vamos!", exact: true })
-      .waitFor({ timeout: 30000 });
+    if (i === 0) await shot("arcade");
+    await tapContains(label);
+    await page.getByRole("button", { name: "¡Vamos!", exact: true }).waitFor({ timeout: 30000 });
     await tapExact("¡Vamos!");
-    await page.waitForTimeout(550);
+    await page.waitForTimeout(600);
 
-    // Verify mobile layout bounds & non-overlap
     const hudBox = await page.locator(".hud").boundingBox();
     const stickBox = await page.locator(".stick").boundingBox();
     const dashBox = await page.locator(".dash").boundingBox();
@@ -83,33 +90,25 @@ try {
     assertInsideViewport(stickBox, `${label} .stick`);
     assertInsideViewport(dashBox, `${label} .dash`);
     assertInsideViewport(jumpBox, `${label} .jump`);
-    if (overlaps(stickBox, dashBox)) {
-      throw new Error(`${label}: .stick solapa con .dash`);
-    }
-    if (overlaps(stickBox, jumpBox)) {
-      throw new Error(`${label}: .stick solapa con .jump`);
-    }
-    if (overlaps(dashBox, jumpBox)) {
-      throw new Error(`${label}: .dash solapa con .jump`);
+    if (overlaps(stickBox, dashBox) || overlaps(stickBox, jumpBox) || overlaps(dashBox, jumpBox)) {
+      throw new Error(`${label}: controles táctiles solapados`);
     }
 
-    // Real multi-step touch drag on joystick + tap jump + tap ¡PUM!
     const cx = stickBox.x + stickBox.width / 2;
     const cy = stickBox.y + stickBox.height / 2;
-    await page.touchscreen.tap(cx + 26, cy - 18);
+    await page.touchscreen.tap(cx + 24, cy - 16);
     await page.waitForTimeout(250);
-    await tapExact("Saltar");
+    await page.locator(".jump").tap();
     await page.waitForTimeout(250);
-    await tapExact("¡PUM!");
+    await page.locator(".dash").tap();
     await shot(`mini_${i}`);
 
-    // Pause / resume sanity check on first minigame
-    if (i === 0) {
+    if (i === 0 || i === 7) {
       await tapExact("Pausa");
       await tapExact("Continuar");
     }
 
-    console.log(`OK móvil [${i + 1}/5]: ${label}`);
+    console.log(`OK móvil [${i + 1}/9]: ${label}`);
   }
 } finally {
   await browser.close();
@@ -118,4 +117,4 @@ try {
 if (errors.length) {
   throw new Error("Errores móvil: " + errors.join(" | "));
 }
-console.log("OK móvil: los 5 minijuegos verificados con controles táctiles y sin tráfico dinámico.");
+console.log(`OK móvil (${URL_APP}): TODOS los 9 minijuegos verificados con controles táctiles y sin tráfico dinámico.`);

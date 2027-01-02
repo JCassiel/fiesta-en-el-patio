@@ -12,6 +12,7 @@ import {
   cone,
   octa,
 } from "./world.js";
+import { getTexture } from "./textures.js";
 import {
   dist2D,
   triggerJump,
@@ -19,15 +20,23 @@ import {
   stepHorizontal,
   stepVertical,
   resolvePlayerCollisions,
-  applyBonk,
   addShake,
 } from "./physics.js";
 import { computeBotInput } from "./bots.js";
 import { sfx } from "./audio.js";
+import {
+  buildRaceArena,
+  updateRaceArena,
+  buildRhythmArena,
+  updateRhythmArena,
+  buildCannonArena,
+  updateCannonArena,
+  buildFireflyArena,
+  updateFireflyArena,
+} from "./minigames_extra.js";
 
-function addSea(group, r = 45) {
-  pad(group, 0x169eb0, 0, -2.0, 0, r, 1);
-  // Decorative foam ring
+function addSea(group, r = 50) {
+  pad(group, 0x169eb0, 0, -2.0, 0, r, 1, { tex: "water", repX: 10, repY: 10 });
   const foam = new T.Mesh(
     new T.RingGeometry(8.5, 9.1, 32),
     new T.MeshBasicMaterial({
@@ -45,7 +54,6 @@ function addSea(group, r = 45) {
 }
 
 function addPatioDecor(group, radius = 11.5) {
-  // Subtle perimeter flowers / lanterns so every arena feels alive in the courtyard
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const x = Math.sin(a) * radius;
@@ -70,7 +78,7 @@ export function createMinigameController(players, fx, callbacks) {
   let kind = 0;
   let state = {};
   let elapsed = 0;
-  let lastSec = 22;
+  let lastSec = 20;
 
   function setup(id) {
     kind = id;
@@ -81,6 +89,10 @@ export function createMinigameController(players, fx, callbacks) {
     fx.particles.clear();
     fx.shockwaves.clear();
     scene.background.setHex(def.sky);
+    if (scene.fog) {
+      scene.fog.color.setHex(def.sky);
+      scene.fog.density = 0.0055;
+    }
 
     state = {
       id,
@@ -94,6 +106,7 @@ export function createMinigameController(players, fx, callbacks) {
     players.forEach((p, i) => {
       p.resetPhysics();
       p.score = 0;
+      p.root.visible = true;
       p.ring.visible = i === 0;
       p.crown.visible = false;
       p.lastAttacker = null;
@@ -105,69 +118,47 @@ export function createMinigameController(players, fx, callbacks) {
     });
 
     if (id === 0) buildSumoArena();
-    if (id === 1) buildBombArena();
-    if (id === 2) buildTileArena();
-    if (id === 3) buildPinataArena();
-    if (id === 4) buildBarrelArena();
+    else if (id === 1) buildBombArena();
+    else if (id === 2) buildTileArena();
+    else if (id === 3) buildPinataArena();
+    else if (id === 4) buildBarrelArena();
+    else if (id === 5) buildRaceArena(players, state);
+    else if (id === 6) buildRhythmArena(players, state);
+    else if (id === 7) buildCannonArena(players, state);
+    else if (id === 8) buildFireflyArena(players, state);
   }
 
-  // ----------------------------------------------------------
-  // 0: ¡Rey del Tablón! (Shrinking knockout sumo platform)
-  // ----------------------------------------------------------
+  // 0: ¡Rey del Tablón!
   function buildSumoArena() {
     addSea(arenaGroup, 50);
-    // Core wooden deck (safe all match)
-    pad(arenaGroup, 0xd99b52, 0, -0.35, 0, 3.6, 0.7);
-    pad(arenaGroup, 0xf2be74, 0, -0.02, 0, 3.3, 0.08);
-    // Center emblem
+    pad(arenaGroup, 0xd99b52, 0, -0.35, 0, 3.6, 0.7, { tex: "wood", repX: 3, repY: 3 });
+    pad(arenaGroup, 0xf2be74, 0, -0.02, 0, 3.3, 0.08, { tex: "wood", repX: 3, repY: 3 });
     const emblem = new T.Mesh(
       new T.RingGeometry(1.1, 1.45, 28),
       new T.MeshBasicMaterial({ color: 0xff5a5f, side: T.DoubleSide }),
     );
     emblem.rotation.x = -Math.PI / 2;
     emblem.position.y = 0.03;
-    emblem.userData.disposeGeo = true;
-    emblem.userData.disposeMat = true;
+    emblem.userData = { disposeGeo: true, disposeMat: true };
     arenaGroup.add(emblem);
 
-    // Outer shrinking ring 1 (falls at 7.5s)
-    const ring1Mat = new T.MeshLambertMaterial({ color: 0xff9f4a });
-    const ring1 = new T.Mesh(
-      new T.CylinderGeometry(7.6, 7.6, 0.55, 28),
-      ring1Mat,
-    );
+    const woodTex = getTexture("wood", 5, 5);
+    const ring1Mat = new T.MeshLambertMaterial({ color: 0xff9f4a, map: woodTex });
+    const ring1 = new T.Mesh(new T.CylinderGeometry(7.6, 7.6, 0.55, 28), ring1Mat);
     ring1.position.y = -0.34;
-    ring1.userData.disposeGeo = true;
-    ring1.userData.disposeMat = true;
+    ring1.userData = { disposeGeo: true, disposeMat: true };
     arenaGroup.add(ring1);
 
-    // Mid shrinking ring 2 (falls at 14.5s)
-    const ring2Mat = new T.MeshLambertMaterial({ color: 0xf7b863 });
-    const ring2 = new T.Mesh(
-      new T.CylinderGeometry(5.5, 5.5, 0.62, 28),
-      ring2Mat,
-    );
+    const ring2Mat = new T.MeshLambertMaterial({ color: 0xf7b863, map: woodTex });
+    const ring2 = new T.Mesh(new T.CylinderGeometry(5.5, 5.5, 0.62, 28), ring2Mat);
     ring2.position.y = -0.33;
-    ring2.userData.disposeGeo = true;
-    ring2.userData.disposeMat = true;
+    ring2.userData = { disposeGeo: true, disposeMat: true };
     arenaGroup.add(ring2);
 
-    // Corner warning posts
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       pad(arenaGroup, 0x8f5232, Math.cos(a) * 10.6, 0.4, Math.sin(a) * 10.6, 0.25, 3.2);
-      mesh(
-        arenaGroup,
-        i % 2 ? 0xffe042 : 0xff5a8a,
-        Math.cos(a) * 10.6,
-        2.15,
-        Math.sin(a) * 10.6,
-        0.34,
-        0.34,
-        0.34,
-        sphere,
-        { basic: true },
-      );
+      mesh(arenaGroup, i % 2 ? 0xffe042 : 0xff5a8a, Math.cos(a) * 10.6, 2.15, Math.sin(a) * 10.6, 0.34, 0.34, 0.34, sphere, { basic: true });
     }
 
     state.ring1 = ring1;
@@ -177,17 +168,14 @@ export function createMinigameController(players, fx, callbacks) {
     state.radius = 7.6;
   }
 
-  // ----------------------------------------------------------
-  // 1: ¡Piñata Explosiva! (Hot-potato bomb piñata)
-  // ----------------------------------------------------------
+  // 1: ¡Piñata Explosiva!
   function buildBombArena() {
     addSea(arenaGroup, 50);
     pad(arenaGroup, 0xd47656, 0, -0.55, 0, 8.8, 1.0);
-    pad(arenaGroup, 0xffe09c, 0, -0.02, 0, 8.1, 0.1);
-    pad(arenaGroup, 0xf2b578, 0, 0.01, 0, 5.2, 0.06);
+    pad(arenaGroup, 0xffffff, 0, -0.02, 0, 8.1, 0.1, { tex: "cobble", repX: 5, repY: 5 });
+    pad(arenaGroup, 0xf2b578, 0, 0.01, 0, 5.2, 0.06, { tex: "talavera", repX: 3, repY: 3 });
     addPatioDecor(arenaGroup, 9.6);
 
-    // 4 bouncy bumper pillars
     const pillars = [];
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -199,70 +187,52 @@ export function createMinigameController(players, fx, callbacks) {
     }
     state.pillars = pillars;
 
-    // Bomb Piñata hovering above carrier
     const bomb = new T.Group();
-    const body = new T.Mesh(
-      sphere,
-      new T.MeshLambertMaterial({ color: 0x2c2142 }),
-    );
+    const body = new T.Mesh(sphere, new T.MeshLambertMaterial({ color: 0x2c2142 }));
     body.scale.set(0.58, 0.58, 0.58);
     body.userData.disposeMat = true;
     bomb.add(body);
     mesh(bomb, 0xff3b5c, 0, 0.55, 0, 0.14, 0.3, 0.14, cone);
-    const spark = mesh(bomb, 0xffe042, 0, 0.82, 0, 0.2, 0.2, 0.2, octa, {
-      basic: true,
-    });
+    const spark = mesh(bomb, 0xffe042, 0, 0.82, 0, 0.2, 0.2, 0.2, octa, { basic: true });
     arenaGroup.add(bomb);
 
     state.bomb = bomb;
     state.bombBody = body;
     state.bombSpark = spark;
     state.carrier = players[Math.floor(Math.random() * players.length)];
-    state.fuse = 5.5;
+    state.fuse = 5.2;
     state.fuseBeep = 1;
     state.passCool = 0;
   }
 
-  // ----------------------------------------------------------
-  // 2: ¡Baldosas Locas! (7x7 collapsing talavera grid)
-  // ----------------------------------------------------------
+  // 2: ¡Baldosas Locas!
   function buildTileArena() {
     addSea(arenaGroup, 50);
     addPatioDecor(arenaGroup, 10.6);
 
+    const talaveraTex = getTexture("talavera", 1, 1);
     const gridTiles = [];
     const spacing = 1.92;
     const tileGeo = new T.BoxGeometry(1.76, 0.34, 1.76);
     for (let gx = -3; gx <= 3; gx++) {
       for (let gz = -3; gz <= 3; gz++) {
         const checker = (gx + gz) % 2 === 0;
-        const baseColor = checker ? 0x1cb5d4 : 0x57d4b3;
-        const mat = new T.MeshLambertMaterial({ color: baseColor });
+        const baseColor = checker ? 0x62d9f2 : 0x8ef2d2;
+        const mat = new T.MeshLambertMaterial({ color: baseColor, map: talaveraTex });
         const m = new T.Mesh(tileGeo, mat);
         m.position.set(gx * spacing, -0.17, gz * spacing);
         m.userData.disposeMat = true;
         arenaGroup.add(m);
-        gridTiles.push({
-          gx,
-          gz,
-          mesh: m,
-          mat,
-          baseColor,
-          state: 0, // 0=solid, 1=cracking, 2=fallen
-          timer: 0,
-        });
+        gridTiles.push({ gx, gz, mesh: m, mat, baseColor, state: 0, timer: 0 });
       }
     }
     state.tileGeo = tileGeo;
     state.gridTiles = gridTiles;
     state.spacing = spacing;
 
-    // Golden floating coins
     const coins = [];
     for (let i = 0; i < 6; i++) {
-      const c = mesh(arenaGroup, 0xffd226, 0, 0.72, 0, 0.36, 0.36, 0.14, disc, {
-        emissive: 0xffa800,
-      });
+      const c = mesh(arenaGroup, 0xffd226, 0, 0.72, 0, 0.36, 0.36, 0.14, disc, { emissive: 0xffa800 });
       coins.push(c);
     }
     state.coins = coins;
@@ -293,16 +263,18 @@ export function createMinigameController(players, fx, callbacks) {
     });
   }
 
-  // ----------------------------------------------------------
-  // 3: ¡Fiebre de Piñatas! (Break bouncing piñatas for loot)
-  // ----------------------------------------------------------
+  // 3: ¡Fiebre de Piñatas!
   function buildPinataArena() {
     addSea(arenaGroup, 50);
     pad(arenaGroup, 0xd47656, 0, -0.58, 0, 9.2, 1.05);
-    pad(arenaGroup, 0xffe3a6, 0, -0.02, 0, 8.6, 0.1);
+    pad(arenaGroup, 0xffffff, 0, -0.02, 0, 8.6, 0.1, { tex: "cobble", repX: 5, repY: 5 });
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
-      pad(arenaGroup, 0xf2c179, Math.cos(a) * 4.5, 0.01, Math.sin(a) * 4.5, 1.6, 0.05);
+      pad(arenaGroup, 0xf2c179, Math.cos(a) * 4.5, 0.02, Math.sin(a) * 4.5, 1.6, 0.06, {
+        tex: "talavera",
+        repX: 2,
+        repY: 2,
+      });
     }
     addPatioDecor(arenaGroup, 10.2);
 
@@ -310,84 +282,39 @@ export function createMinigameController(players, fx, callbacks) {
     const pinColors = [0xff4596, 0x2cd4ff, 0x5be86b];
     for (let i = 0; i < 3; i++) {
       const g = new T.Group();
-      const core = mesh(g, pinColors[i], 0, 0.95, 0, 0.78, 0.85, 0.78, octa, {
-        emissive: pinColors[i],
-      });
+      const core = mesh(g, pinColors[i], 0, 0.95, 0, 0.78, 0.85, 0.78, octa, { emissive: pinColors[i] });
       core.rotation.y = i;
       for (let k = 0; k < 5; k++) {
         const a = (k / 5) * Math.PI * 2;
-        const coneSpike = mesh(
-          g,
-          [0xffde3b, 0xffffff, 0xff6e40][k % 3],
-          Math.cos(a) * 0.65,
-          0.95,
-          Math.sin(a) * 0.65,
-          0.22,
-          0.48,
-          0.22,
-          cone,
-        );
+        const coneSpike = mesh(g, [0xffde3b, 0xffffff, 0xff6e40][k % 3], Math.cos(a) * 0.65, 0.95, Math.sin(a) * 0.65, 0.22, 0.48, 0.22, cone);
         coneSpike.rotation.z = -Math.cos(a) * 1.4;
         coneSpike.rotation.x = Math.sin(a) * 1.4;
       }
       arenaGroup.add(g);
-      pinatas.push({
-        mesh: g,
-        hp: 3,
-        respawn: 0,
-        sway: 0,
-        hitCool: 0,
-      });
+      pinatas.push({ mesh: g, hp: 3, respawn: 0, sway: 0, hitCool: 0 });
     }
     state.pinatas = pinatas;
-    placePinatas();
+    pinatas.forEach((pn, i) => {
+      const a = (i / 3) * Math.PI * 2 + Math.random() * 0.8;
+      const r = 3.2 + Math.random() * 2.1;
+      pn.mesh.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    });
 
-    // Reusable coin/gem loot drops
     const drops = [];
     for (let i = 0; i < 24; i++) {
       const gem = i % 4 === 0;
-      const m = mesh(
-        arenaGroup,
-        gem ? 0xff49c6 : 0xffcb1c,
-        0,
-        -10,
-        0,
-        gem ? 0.34 : 0.28,
-        gem ? 0.42 : 0.28,
-        gem ? 0.34 : 0.11,
-        gem ? octa : disc,
-        { emissive: gem ? 0xff22a0 : 0xff9900 },
-      );
+      const m = mesh(arenaGroup, gem ? 0xff49c6 : 0xffcb1c, 0, -10, 0, gem ? 0.34 : 0.28, gem ? 0.42 : 0.28, gem ? 0.34 : 0.11, gem ? octa : disc, { emissive: gem ? 0xff22a0 : 0xff9900 });
       m.visible = false;
-      drops.push({
-        mesh: m,
-        vel: new T.Vector3(),
-        value: gem ? 3 : 1,
-        life: 0,
-      });
+      drops.push({ mesh: m, vel: new T.Vector3(), value: gem ? 3 : 1, life: 0 });
     }
     state.drops = drops;
     state.dropCursor = 0;
   }
 
-  function placePinatas() {
-    state.pinatas.forEach((pn, i) => {
-      const a = (i / 3) * Math.PI * 2 + Math.random() * 0.8;
-      const r = 3.2 + Math.random() * 2.1;
-      pn.mesh.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
-      pn.mesh.visible = true;
-      pn.hp = 3;
-      pn.respawn = 0;
-    });
-  }
-
-  function spawnLoot(pos, count = 6, includeGem = true) {
+  function spawnLoot(pos, count = 6) {
     for (let i = 0; i < count; i++) {
       const d = state.drops[state.dropCursor];
       state.dropCursor = (state.dropCursor + 1) % state.drops.length;
-      if (includeGem && i === 0 && d.value < 3) {
-        // Fine to use whatever gem slots come up naturally
-      }
       d.mesh.visible = true;
       d.mesh.position.set(pos.x, 1.0, pos.z);
       const a = Math.random() * Math.PI * 2;
@@ -397,79 +324,39 @@ export function createMinigameController(players, fx, callbacks) {
     }
   }
 
-  // ----------------------------------------------------------
-  // 4: ¡Lluvia de Barriles y Corona! (Moving crown + rolling barrels)
-  // ----------------------------------------------------------
+  // 4: ¡Lluvia de Barriles y Corona!
   function buildBarrelArena() {
     addSea(arenaGroup, 50);
     pad(arenaGroup, 0xd47656, 0, -0.58, 0, 9.0, 1.05);
-    pad(arenaGroup, 0xffe0a1, 0, -0.02, 0, 8.4, 0.1);
-    for (let x = -5; x <= 5; x += 2) {
-      for (let z = -5; z <= 5; z += 2) {
-        if (x * x + z * z < 44) {
-          mesh(
-            arenaGroup,
-            (x + z) % 4 === 0 ? 0xf7c377 : 0xffe6b3,
-            x,
-            0.036,
-            z,
-            1.7,
-            0.04,
-            1.7,
-            box,
-          );
-        }
-      }
-    }
+    pad(arenaGroup, 0xffffff, 0, -0.02, 0, 8.4, 0.1, { tex: "checker", repX: 5, repY: 5 });
     addPatioDecor(arenaGroup, 10.0);
 
-    // Moving crown zone
     const zone = new T.Group();
     const discZ = pad(zone, 0x22e894, 0, 0.04, 0, 2.25, 0.06);
-    discZ.material = new T.MeshBasicMaterial({
-      color: 0x22e894,
-      transparent: true,
-      opacity: 0.65,
-    });
+    discZ.material = new T.MeshBasicMaterial({ color: 0x22e894, transparent: true, opacity: 0.68 });
     discZ.userData.disposeMat = true;
     const crownBeacon = new T.Mesh(
       new T.CylinderGeometry(2.2, 2.2, 4.5, 24, 1, true),
-      new T.MeshBasicMaterial({
-        color: 0x22e894,
-        transparent: true,
-        opacity: 0.16,
-        side: T.DoubleSide,
-        depthWrite: false,
-      }),
+      new T.MeshBasicMaterial({ color: 0x22e894, transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false }),
     );
     crownBeacon.position.y = 2.25;
-    crownBeacon.userData.disposeGeo = true;
-    crownBeacon.userData.disposeMat = true;
+    crownBeacon.userData = { disposeGeo: true, disposeMat: true };
     zone.add(crownBeacon);
-    mesh(zone, 0xffd730, 0, 2.6, 0, 0.42, 0.42, 0.42, octa, {
-      emissive: 0xffa800,
-    });
+    mesh(zone, 0xffd730, 0, 2.6, 0, 0.42, 0.42, 0.42, octa, { emissive: 0xffa800 });
     arenaGroup.add(zone);
     state.zone = zone;
     state.zoneTimer = 5.0;
 
-    // Rolling wooden barrels
     const barrels = [];
     for (let i = 0; i < 6; i++) {
       const b = new T.Group();
-      const cyl = mesh(b, 0x9b572c, 0, 0.56, 0, 0.52, 1.35, 0.52, disc);
+      const cyl = mesh(b, 0x9b572c, 0, 0.56, 0, 0.52, 1.35, 0.52, disc, { tex: "wood", repX: 2, repY: 1 });
       cyl.rotation.z = Math.PI / 2;
-      mesh(b, 0x453545, -0.35, 0.56, 0, 0.54, 0.12, 0.54, disc).rotation.z =
-        Math.PI / 2;
-      mesh(b, 0x453545, 0.35, 0.56, 0, 0.54, 0.12, 0.54, disc).rotation.z =
-        Math.PI / 2;
+      mesh(b, 0x453545, -0.35, 0.56, 0, 0.54, 0.12, 0.54, disc).rotation.z = Math.PI / 2;
+      mesh(b, 0x453545, 0.35, 0.56, 0, 0.54, 0.12, 0.54, disc).rotation.z = Math.PI / 2;
       b.visible = false;
       arenaGroup.add(b);
-      barrels.push({
-        mesh: b,
-        vel: new T.Vector3(),
-        active: false,
-      });
+      barrels.push({ mesh: b, vel: new T.Vector3(), active: false });
     }
     state.barrels = barrels;
     state.spawnTimer = 1.2;
@@ -490,9 +377,9 @@ export function createMinigameController(players, fx, callbacks) {
     bar.active = true;
   }
 
-  // ----------------------------------------------------------
-  // UPDATE LOOP
-  // ----------------------------------------------------------
+  // ============================================================
+  // UNIFIED UPDATE LOOP FOR ALL 9 MINIGAMES
+  // ============================================================
   function update(dt, t, humanInput, diff) {
     elapsed += dt;
     const left = Math.max(0, state.duration - elapsed);
@@ -505,7 +392,21 @@ export function createMinigameController(players, fx, callbacks) {
 
     let scoreChanged = tick;
 
-    // Move & act all players
+    // Special shooting gallery minigame (#7) manages its own aiming/cannons
+    if (kind === 7) {
+      scoreChanged =
+        updateCannonArena(players, state, dt, t, humanInput, diff, fx, callbacks) ||
+        scoreChanged;
+      humanInput.dash = false;
+      humanInput.jump = false;
+      const topScore = Math.max(...players.map((p) => p.score));
+      players.forEach((p) => {
+        p.crown.visible = topScore > 0 && p.score === topScore;
+      });
+      return { left, tick, scoreChanged, done: left <= 0 };
+    }
+
+    // Standard physics movement for minigames 0–6 & 8
     players.forEach((p, idx) => {
       if (t < p.respawnUntil) {
         p.root.visible = Math.floor(t * 14) % 2 === 0;
@@ -531,16 +432,14 @@ export function createMinigameController(players, fx, callbacks) {
         wantsJump = ai.jump;
       }
 
-      const maxSpeed = idx === 0 ? 6.5 : 6.1 * diff.speedMul;
+      const maxSpeed = idx === 0 ? 6.6 : 6.2 * diff.speedMul;
       stepHorizontal(p, ix, iz, maxSpeed, dt, t);
       if (wantsDash) triggerDash(p, t, ix, iz, fx, idx === 0);
       if (wantsJump) triggerJump(p, t, idx === 0);
 
-      // Compute floor height per minigame
       let floorY = 0;
       if (kind === 0) {
-        const r = Math.hypot(p.root.position.x, p.root.position.z);
-        if (r > state.radius) floorY = null;
+        if (Math.hypot(p.root.position.x, p.root.position.z) > state.radius) floorY = null;
       } else if (kind === 2) {
         const gt = findGridTile(p.root.position.x, p.root.position.z);
         if (!gt || gt.state === 2) {
@@ -552,8 +451,12 @@ export function createMinigameController(players, fx, callbacks) {
             gt.mat.color.setHex(0xffb536);
           }
         }
+      } else if (kind === 5) {
+        const r = Math.hypot(p.root.position.x, p.root.position.z);
+        if (r < state.trackR - state.trackHalf - 0.1 || r > state.trackR + state.trackHalf + 0.15) {
+          floorY = null;
+        }
       } else {
-        // Soft arena wall for bomb / piñata / barrel arenas
         const maxR = kind === 1 ? 7.6 : 8.0;
         const r = Math.hypot(p.root.position.x, p.root.position.z);
         if (r > maxR) {
@@ -565,12 +468,21 @@ export function createMinigameController(players, fx, callbacks) {
             p.vel.z *= -0.25;
           }
         }
+        // Jumpable hedges in Atrapaluz (#8)
+        if (kind === 8 && p.y < 0.78) {
+          for (const h of state.hedges || []) {
+            if (Math.abs(p.root.position.x - h.x) < 1.15 && Math.abs(p.root.position.z - h.z) < 0.72) {
+              const pushZ = p.root.position.z >= h.z ? 0.75 : -0.75;
+              p.root.position.z = h.z + pushZ;
+              p.vel.z *= -0.35;
+            }
+          }
+        }
       }
 
       stepVertical(p, dt, floorY);
 
-      // Water fall & respawn for Sumo (0) and Falling Tiles (2)
-      if ((kind === 0 || kind === 2) && p.y < -1.8) {
+      if ((kind === 0 || kind === 2 || kind === 5) && p.y < -1.8) {
         fx.particles.emit(
           { x: p.root.position.x, y: -1.35, z: p.root.position.z },
           [0xffffff, 0x80f0ff, 0x20c8d8],
@@ -583,25 +495,23 @@ export function createMinigameController(players, fx, callbacks) {
           p.score = Math.max(0, p.score - 2);
           if (p.lastAttacker && t - p.lastHitTime < 3.6 && p.lastAttacker !== p) {
             p.lastAttacker.score += 4;
-            callbacks.onBanner?.(
-              `¡${p.lastAttacker.name} derribó a ${p.name}! +4`,
-            );
+            callbacks.onBanner?.(`¡${p.lastAttacker.name} derribó a ${p.name}! +4`);
           } else {
             callbacks.onBanner?.(`¡${p.name} cayó al agua! −2`);
           }
-          p.root.position.set(
-            (Math.random() - 0.5) * 2.4,
-            0.5,
-            (Math.random() - 0.5) * 2.4,
-          );
-        } else {
+          p.root.position.set((Math.random() - 0.5) * 2.4, 0.5, (Math.random() - 0.5) * 2.4);
+        } else if (kind === 2) {
           p.score = Math.max(0, p.score - 3);
           callbacks.onBanner?.(`¡${p.name} se hundió! −3`);
           const safe = state.gridTiles.filter((gt) => gt.state === 0);
-          const pick = safe.length
-            ? safe[Math.floor(Math.random() * safe.length)]
-            : state.gridTiles[24];
+          const pick = safe.length ? safe[Math.floor(Math.random() * safe.length)] : state.gridTiles[24];
           p.root.position.set(pick.mesh.position.x, 0.8, pick.mesh.position.z);
+        } else {
+          p.score = Math.max(0, p.score - 2);
+          callbacks.onBanner?.(`¡${p.name} se cayó de la pista! −2`);
+          const cpIdx = (p.nextCp - 1 + state.checkpoints.length) % state.checkpoints.length;
+          const cp = state.checkpoints[cpIdx];
+          p.root.position.set(cp.x, 0.8, cp.z);
         }
         p.vel.set(0, 0, 0);
         p.y = 0.6;
@@ -617,35 +527,38 @@ export function createMinigameController(players, fx, callbacks) {
       p.pose(t, dt);
     });
 
-    // Clear human jump/dash single-frame triggers
     humanInput.dash = false;
     humanInput.jump = false;
 
-    // Elastic player-to-player collisions
     resolvePlayerCollisions(players, t, fx, (attacker, victim) => {
       if (kind === 1 && state.passCool <= 0) {
-        if (state.carrier === attacker) {
-          passBomb(victim);
-        } else if (state.carrier === victim) {
-          passBomb(attacker);
-        }
+        if (state.carrier === attacker) passBomb(victim);
+        else if (state.carrier === victim) passBomb(attacker);
       }
       if (kind === 3 && victim.score > 0) {
         const dropCount = Math.min(2, victim.score);
         victim.score -= dropCount;
-        spawnLoot(victim.root.position, dropCount, false);
+        spawnLoot(victim.root.position, dropCount);
+        scoreChanged = true;
+      }
+      if (kind === 8 && victim.score > 0) {
+        const steal = Math.min(2, victim.score);
+        victim.score -= steal;
+        attacker.score += steal;
+        callbacks.onBanner?.(`¡${attacker.name} robó ${steal} de luz!`);
         scoreChanged = true;
       }
     });
 
-    // Minigame-specific simulation
     if (kind === 0) scoreChanged = updateSumo(dt, t, tick) || scoreChanged;
-    if (kind === 1) scoreChanged = updateBomb(dt, t) || scoreChanged;
-    if (kind === 2) scoreChanged = updateTiles(dt, t, tick) || scoreChanged;
-    if (kind === 3) scoreChanged = updatePinatas(dt, t) || scoreChanged;
-    if (kind === 4) scoreChanged = updateBarrels(dt, t, tick) || scoreChanged;
+    else if (kind === 1) scoreChanged = updateBomb(dt, t) || scoreChanged;
+    else if (kind === 2) scoreChanged = updateTiles(dt, t, tick) || scoreChanged;
+    else if (kind === 3) scoreChanged = updatePinatas(dt, t) || scoreChanged;
+    else if (kind === 4) scoreChanged = updateBarrels(dt, t, tick) || scoreChanged;
+    else if (kind === 5) scoreChanged = updateRaceArena(players, state, dt, t, elapsed, fx, callbacks) || scoreChanged;
+    else if (kind === 6) scoreChanged = updateRhythmArena(players, state, dt, t, fx, callbacks) || scoreChanged;
+    else if (kind === 8) scoreChanged = updateFireflyArena(players, state, dt, t, fx, callbacks) || scoreChanged;
 
-    // Leader crown indicator inside minigame
     const topScore = Math.max(...players.map((p) => p.score));
     players.forEach((p) => {
       p.crown.visible = topScore > 0 && p.score === topScore;
@@ -656,31 +569,27 @@ export function createMinigameController(players, fx, callbacks) {
 
   function updateSumo(dt, t, tick) {
     let changed = false;
-    if (elapsed > 5.0 && elapsed < 7.5) {
+    if (elapsed > 4.5 && elapsed < 7.0) {
       state.ring1Mat.color.setHex(Math.sin(t * 18) > 0 ? 0xff2b4f : 0xff9f4a);
-    } else if (elapsed >= 7.5 && state.wave === 0) {
+    } else if (elapsed >= 7.0 && state.wave === 0) {
       state.wave = 1;
       state.radius = 5.5;
       callbacks.onBanner?.("¡Se cae el anillo exterior!");
       sfx.boom();
       addShake(0.45);
     }
-    if (state.wave >= 1 && state.ring1.position.y > -8) {
-      state.ring1.position.y -= dt * 7;
-    }
+    if (state.wave >= 1 && state.ring1.position.y > -8) state.ring1.position.y -= dt * 7;
 
-    if (elapsed > 12.0 && elapsed < 14.5) {
+    if (elapsed > 11.5 && elapsed < 14.0) {
       state.ring2Mat.color.setHex(Math.sin(t * 18) > 0 ? 0xff2b4f : 0xf7b863);
-    } else if (elapsed >= 14.5 && state.wave === 1) {
+    } else if (elapsed >= 14.0 && state.wave === 1) {
       state.wave = 2;
       state.radius = 3.6;
       callbacks.onBanner?.("¡Último círculo! ¡Embiste!");
       sfx.boom();
       addShake(0.5);
     }
-    if (state.wave >= 2 && state.ring2.position.y > -8) {
-      state.ring2.position.y -= dt * 7;
-    }
+    if (state.wave >= 2 && state.ring2.position.y > -8) state.ring2.position.y -= dt * 7;
 
     if (tick && lastSec % 2 === 0 && lastSec < state.duration) {
       players.forEach((p) => {
@@ -704,8 +613,6 @@ export function createMinigameController(players, fx, callbacks) {
   function updateBomb(dt, t) {
     let changed = false;
     state.passCool = Math.max(0, state.passCool - dt);
-
-    // Bounce off the 4 bumper pillars
     for (const p of players) {
       for (const pil of state.pillars) {
         const dx = p.root.position.x - pil.x;
@@ -723,8 +630,6 @@ export function createMinigameController(players, fx, callbacks) {
         }
       }
     }
-
-    // Touch-to-pass bomb
     if (state.passCool <= 0 && state.carrier) {
       for (const q of players) {
         if (q === state.carrier) continue;
@@ -734,58 +639,38 @@ export function createMinigameController(players, fx, callbacks) {
         }
       }
     }
-
-    // Fuse countdown
     state.fuse -= dt;
     state.fuseBeep -= dt;
     if (state.fuseBeep <= 0) {
       state.fuseBeep = state.fuse < 1.8 ? 0.22 : state.fuse < 3.4 ? 0.4 : 0.7;
       sfx.fuseTick(state.fuse < 1.8);
     }
-
-    // Position bomb over carrier
     if (state.carrier) {
       const cp = state.carrier.root.position;
-      state.bomb.position.set(
-        cp.x,
-        state.carrier.y + 1.9 + Math.sin(t * 14) * 0.14,
-        cp.z,
-      );
+      state.bomb.position.set(cp.x, state.carrier.y + 1.9 + Math.sin(t * 14) * 0.14, cp.z);
       const urgent = state.fuse < 1.8;
-      state.bombBody.material.color.setHex(
-        urgent && Math.sin(t * 28) > 0 ? 0xff2442 : 0x2c2142,
-      );
+      state.bombBody.material.color.setHex(urgent && Math.sin(t * 28) > 0 ? 0xff2442 : 0x2c2142);
       state.bomb.scale.setScalar(urgent ? 1.18 + Math.sin(t * 24) * 0.14 : 1);
       state.bombSpark.rotation.y = t * 9;
     }
-
     if (state.fuse <= 0 && state.carrier) {
       const victim = state.carrier;
-      fx.particles.emit(
-        { x: victim.root.position.x, y: 1.2, z: victim.root.position.z },
-        [0xff2442, 0xffd226, 0xffffff, 0xff7724],
-        { amount: 28, speed: 9.5, up: 8, size: 0.24, life: 0.85 },
-      );
+      fx.particles.emit({ x: victim.root.position.x, y: 1.2, z: victim.root.position.z }, [0xff2442, 0xffd226, 0xffffff, 0xff7724], { amount: 28, speed: 9.5, up: 8, size: 0.24, life: 0.85 });
       fx.shockwaves.spawn(victim.root.position, 0xff3b5c, 4.8, 0.42);
       sfx.boom();
       addShake(0.8);
-
       victim.score = Math.max(0, victim.score - 4);
       victim.vy = 8.5;
       victim.grounded = false;
       victim.stunUntil = t + 1.15;
-      players.forEach((p) => {
-        if (p !== victim) p.score += 3;
-      });
+      players.forEach((p) => { if (p !== victim) p.score += 3; });
       callbacks.onBanner?.(`¡BOOM! ${victim.name} −4 · Demás +3`);
-
       const others = players.filter((p) => p !== victim);
       state.carrier = others[Math.floor(Math.random() * others.length)];
-      state.fuse = 5.2;
+      state.fuse = 5.0;
       state.passCool = 0.8;
       changed = true;
     }
-
     return changed;
   }
 
@@ -800,7 +685,6 @@ export function createMinigameController(players, fx, callbacks) {
   function updateTiles(dt, t, tick) {
     let changed = false;
     let aliveCount = 0;
-
     for (const gt of state.gridTiles) {
       if (gt.state === 0) aliveCount++;
       if (gt.state === 1) {
@@ -816,14 +700,11 @@ export function createMinigameController(players, fx, callbacks) {
         if (gt.mesh.position.y < -4.2) gt.mesh.visible = false;
       }
     }
-
     if (aliveCount < 10) {
       restoreTileGrid();
       callbacks.onBanner?.("¡Piso de talavera regenerado!");
       sfx.boing();
     }
-
-    // Coins
     for (const c of state.coins) {
       if (!c.visible) continue;
       c.rotation.y = t * 3.5;
@@ -832,13 +713,7 @@ export function createMinigameController(players, fx, callbacks) {
         if (t < p.respawnUntil) continue;
         if (dist2D(p.root.position, c.position) < 0.95 && p.y < 1.35) {
           p.score += 2;
-          fx.particles.emit(c.position, 0xffd226, {
-            amount: 8,
-            speed: 4,
-            up: 4,
-            size: 0.13,
-            life: 0.4,
-          });
+          fx.particles.emit(c.position, 0xffd226, { amount: 8, speed: 4, up: 4, size: 0.13, life: 0.4 });
           sfx.coin();
           relocateTileCoin(c);
           changed = true;
@@ -846,7 +721,6 @@ export function createMinigameController(players, fx, callbacks) {
         }
       }
     }
-
     if (tick && lastSec < state.duration) {
       players.forEach((p) => {
         if (t >= p.respawnUntil && p.y > -0.5) {
@@ -855,13 +729,11 @@ export function createMinigameController(players, fx, callbacks) {
         }
       });
     }
-
     return changed;
   }
 
   function updatePinatas(dt, t) {
     let changed = false;
-
     for (const pn of state.pinatas) {
       if (!pn.mesh.visible) {
         pn.respawn -= dt;
@@ -876,39 +748,31 @@ export function createMinigameController(players, fx, callbacks) {
         }
         continue;
       }
-
       pn.hitCool = Math.max(0, pn.hitCool - dt);
       pn.sway *= Math.exp(-dt * 6);
       pn.mesh.rotation.y += dt * 1.4;
       pn.mesh.rotation.z = Math.sin(t * 14) * pn.sway * 0.45;
       pn.mesh.position.y = Math.sin(t * 3 + pn.mesh.id) * 0.16;
-
       for (const p of players) {
-        const d = dist2D(p.root.position, pn.mesh.position);
-        if (d < 1.28) {
+        if (dist2D(p.root.position, pn.mesh.position) < 1.28) {
           const dashing = t < p.boostUntil;
           if (pn.hitCool <= 0) {
             pn.hp -= dashing ? 2 : 1;
             pn.hitCool = 0.28;
             pn.sway = 1.0;
             sfx.bonk();
-            fx.particles.emit(
-              { x: pn.mesh.position.x, y: 1.0, z: pn.mesh.position.z },
-              [0xff4596, 0xffe042, 0x2cd4ff, 0x5be86b],
-              { amount: dashing ? 14 : 7, speed: 6, up: 5, size: 0.16, life: 0.45 },
-            );
-            spawnLoot(pn.mesh.position, dashing ? 3 : 2, false);
+            fx.particles.emit({ x: pn.mesh.position.x, y: 1.0, z: pn.mesh.position.z }, [0xff4596, 0xffe042, 0x2cd4ff, 0x5be86b], { amount: dashing ? 14 : 7, speed: 6, up: 5, size: 0.16, life: 0.45 });
+            spawnLoot(pn.mesh.position, dashing ? 3 : 2);
             if (pn.hp <= 0) {
               pn.mesh.visible = false;
               pn.respawn = 3.2;
-              spawnLoot(pn.mesh.position, 7, true);
+              spawnLoot(pn.mesh.position, 7);
               fx.shockwaves.spawn(pn.mesh.position, 0xffdf42, 3.6, 0.36);
               sfx.star();
               addShake(0.32);
               callbacks.onBanner?.(`¡${p.name} rompió una piñata!`);
             }
           }
-          // Gentle bounce back
           const dx = p.root.position.x - pn.mesh.position.x;
           const dz = p.root.position.z - pn.mesh.position.z;
           const len = Math.max(0.01, Math.hypot(dx, dz));
@@ -917,8 +781,6 @@ export function createMinigameController(players, fx, callbacks) {
         }
       }
     }
-
-    // Loose coin/gem drops with bouncing gravity
     for (const d of state.drops) {
       if (!d.mesh.visible) continue;
       d.life -= dt;
@@ -942,34 +804,21 @@ export function createMinigameController(players, fx, callbacks) {
         d.vel.z *= -0.5;
       }
       d.mesh.rotation.y += dt * 4;
-
       for (const p of players) {
         if (dist2D(p.root.position, d.mesh.position) < 0.92 && p.y < 1.3) {
           p.score += d.value;
           d.mesh.visible = false;
           sfx.coin();
-          if (d.value >= 3) {
-            fx.particles.emit(d.mesh.position, 0xff49c6, {
-              amount: 10,
-              speed: 5,
-              up: 4,
-              size: 0.14,
-              life: 0.42,
-            });
-          }
           changed = true;
           break;
         }
       }
     }
-
     return changed;
   }
 
   function updateBarrels(dt, t, tick) {
     let changed = false;
-
-    // Move crown zone every 5s
     state.zoneTimer -= dt;
     if (state.zoneTimer <= 0) {
       state.zoneTimer = 5.0;
@@ -981,14 +830,11 @@ export function createMinigameController(players, fx, callbacks) {
       callbacks.onBanner?.("¡La Corona se movió!");
     }
     state.zone.children[2].rotation.y = t * 2.5;
-
-    // Spawn & roll barrels
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnBarrel();
       state.spawnTimer = Math.max(0.85, 1.85 - elapsed * 0.045);
     }
-
     for (const bar of state.barrels) {
       if (!bar.active) continue;
       bar.mesh.position.addScaledVector(bar.vel, dt);
@@ -999,26 +845,21 @@ export function createMinigameController(players, fx, callbacks) {
         continue;
       }
       for (const p of players) {
-        if (t < p.invulnUntil) continue;
-        // Players can jump cleanly over barrels!
-        if (p.y > 0.72) continue;
+        if (t < p.invulnUntil || p.y > 0.72) continue;
         if (dist2D(p.root.position, bar.mesh.position) < 0.98) {
           const len = Math.max(0.1, Math.hypot(bar.vel.x, bar.vel.z));
-          applyBonk(
-            { root: { position: bar.mesh.position }, y: 0.4, color: 0x9b572c },
-            p,
-            bar.vel.x / len,
-            bar.vel.z / len,
-            10.5,
-            t,
-            fx,
-          );
+          p.vel.x = (bar.vel.x / len) * 10.5;
+          p.vel.z = (bar.vel.z / len) * 10.5;
+          p.vy = 5.8;
+          p.grounded = false;
+          p.stunUntil = t + 0.85;
+          p.invulnUntil = t + 1.05;
+          sfx.bonk();
+          addShake(0.32);
           callbacks.onBanner?.(`¡Barril golpeó a ${p.name}!`);
         }
       }
     }
-
-    // Score inside the crown zone
     if (tick && lastSec < state.duration) {
       players.forEach((p) => {
         if (dist2D(p.root.position, state.zone.position) <= 2.35) {
@@ -1027,7 +868,6 @@ export function createMinigameController(players, fx, callbacks) {
         }
       });
     }
-
     return changed;
   }
 
