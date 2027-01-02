@@ -329,27 +329,68 @@ export function updateRhythmArena(players, state, dt, t, fx, callbacks) {
 // ============================================================
 export function buildCannonArena(players, state) {
   pad(arenaGroup, 0x2b3675, 0, -2.0, 0, 55, 1);
-  pad(arenaGroup, 0xd47656, 0, -0.55, 4.2, 10.5, 1.0);
-  mesh(arenaGroup, 0xffffff, 0, -0.02, 4.2, 16, 0.14, 5.5, box);
+  pad(arenaGroup, 0xd47656, 0, -0.55, 3.8, 9.5, 1.0);
+  mesh(arenaGroup, 0xffe4b3, 0, -0.02, 4.0, 12.6, 0.16, 4.8, box);
+  // Subtle shooting gallery floor apron
+  mesh(arenaGroup, 0x452c6e, 0, -0.35, -1.0, 12.8, 0.4, 8.2, box);
 
-  // Back carnival wall with striped awning
-  mesh(arenaGroup, 0x3b2861, 0, 2.2, -5.8, 17, 5.4, 0.5, box);
-  mesh(arenaGroup, 0xffffff, 0, 5.1, -5.4, 17.5, 0.9, 1.6, box);
+  // Taller back carnival booth wall + side pillars + marquee lights + striped awning
+  mesh(arenaGroup, 0x3b2861, 0, 3.7, -5.8, 13.6, 7.6, 0.55, box);
+  mesh(arenaGroup, 0x2b1d47, 0, 0.7, -5.4, 13.4, 1.4, 0.65, box);
+  const sideAwningMat = new T.MeshLambertMaterial({ map: getTexture("awningFair", 1, 3) });
+  mesh(arenaGroup, 0x7c3aed, -6.5, 3.6, -5.2, 0.9, 7.4, 0.9, box).material = sideAwningMat;
+  mesh(arenaGroup, 0x7c3aed, 6.5, 3.6, -5.2, 0.9, 7.4, 0.9, box).material = sideAwningMat;
+
+  // Golden top marquee header with glowing bulbs
+  mesh(arenaGroup, 0xffd226, 0, 7.05, -5.0, 13.9, 1.05, 1.0, box);
+  for (let i = 0; i < 9; i++) {
+    const bx = -5.6 + i * 1.4;
+    mesh(
+      arenaGroup,
+      i % 2 ? 0xfff5a8 : 0xff49a0,
+      bx,
+      7.05,
+      -4.42,
+      0.24,
+      0.24,
+      0.24,
+      sphere,
+      { basic: true },
+    );
+  }
+
   const awning = new T.Mesh(box, new T.MeshLambertMaterial({ map: getTexture("awning", 4, 1) }));
-  awning.scale.set(17.8, 0.7, 2.2);
-  awning.position.set(0, 5.05, -4.8);
+  awning.scale.set(14.0, 0.75, 2.3);
+  awning.position.set(0, 6.2, -4.65);
   awning.rotation.x = 0.28;
   arenaGroup.add(awning);
 
-  // 4 cannons & player reticles
+  // Decorative side pennants
+  for (let i = 0; i < 7; i++) {
+    const px = -4.8 + i * 1.6;
+    const pen = mesh(
+      arenaGroup,
+      [0xff3b5c, 0xffd226, 0x22e092, 0x3ec2ff][i % 4],
+      px,
+      5.55,
+      -4.3,
+      0.38,
+      0.62,
+      0.12,
+      cone,
+    );
+    pen.rotation.x = Math.PI;
+  }
+
+  // 4 compact cannons & player reticles
   const cannons = [];
   const reticles = [];
   players.forEach((p, i) => {
-    const cx = -4.5 + i * 3.0;
-    p.root.position.set(cx, 0, 4.8);
+    const cx = -3.6 + i * 2.4;
+    p.root.position.set(cx, 0, 4.4);
     p.root.rotation.y = Math.PI;
     const cn = new T.Group();
-    cn.position.set(cx, 0.65, 3.6);
+    cn.position.set(cx, 0.65, 3.25);
     const barrel = mesh(cn, p.color, 0, 0, -0.5, 0.36, 1.25, 0.36, disc);
     barrel.rotation.x = Math.PI / 2;
     arenaGroup.add(cn);
@@ -361,14 +402,14 @@ export function buildCannonArena(players, state) {
         color: p.color,
         side: T.DoubleSide,
         transparent: true,
-        opacity: i === 0 ? 0.95 : 0.62,
+        opacity: i === 0 ? 0.95 : 0.65,
       }),
     );
-    ret.position.set(cx, 2.4, -4.9);
+    ret.position.set(cx, 2.8, -4.9);
     ret.userData = { disposeGeo: true, disposeMat: true };
     arenaGroup.add(ret);
     reticles.push(ret);
-    p.aim = { x: cx, y: 2.4, cool: 0 };
+    p.aim = { x: cx, y: 2.8, cool: 0 };
   });
 
   // Carnival moving targets (bullseyes + gold balloons + smoke bombs)
@@ -383,23 +424,23 @@ export function buildCannonArena(players, state) {
     if (kind === "bullseye") {
       m = new T.Mesh(new T.PlaneGeometry(1.55, 1.55), bullMat);
     } else if (kind === "gold") {
-      m = mesh(arenaGroup, 0xffd226, 0, 2, -5.2, 0.68, 0.85, 0.68, sphere, {
+      m = mesh(arenaGroup, 0xffd226, 0, 2.6, -5.2, 0.68, 0.85, 0.68, sphere, {
         emissive: 0xffa800,
       });
     } else {
-      m = mesh(arenaGroup, 0x262138, 0, 2, -5.2, 0.62, 0.62, 0.62, sphere);
+      m = mesh(arenaGroup, 0x262138, 0, 2.6, -5.2, 0.62, 0.62, 0.62, sphere);
     }
     arenaGroup.add(m);
     const dir = i % 2 ? 1 : -1;
     targets.push({
       mesh: m,
       kind,
-      x: -6 + Math.random() * 12,
-      y: 1.5 + (i % 3) * 1.15,
-      vx: dir * (2.4 + Math.random() * 2.4),
+      x: -4.8 + Math.random() * 9.6,
+      y: 1.55 + (i % 3) * 1.4,
+      vx: dir * (2.2 + Math.random() * 2.1),
       respawn: 0,
     });
-    m.position.set(targets[i].x, targets[i].y, -5.25);
+    m.position.set(targets[i].x, targets[i].y, -5.22);
   }
 
   // Projectile pool
@@ -425,13 +466,13 @@ export function updateCannonArena(players, state, dt, t, humanInput, diff, fx, c
       tg.respawn -= dt;
       if (tg.respawn <= 0) {
         tg.mesh.visible = true;
-        tg.x = -6.8 + Math.random() * 13.6;
-        tg.y = 1.4 + Math.random() * 2.5;
+        tg.x = -5.0 + Math.random() * 10.0;
+        tg.y = 1.45 + Math.random() * 3.1;
       }
       continue;
     }
     tg.x += tg.vx * dt;
-    if (tg.x > 6.8 || tg.x < -6.8) tg.vx *= -1;
+    if (tg.x > 5.2 || tg.x < -5.2) tg.vx *= -1;
     tg.mesh.position.set(tg.x, tg.y + Math.sin(t * 3 + tg.mesh.id) * 0.2, -5.2);
   }
 
@@ -457,8 +498,8 @@ export function updateCannonArena(players, state, dt, t, humanInput, diff, fx, c
   players.forEach((p, i) => {
     p.aim.cool = Math.max(0, p.aim.cool - dt);
     if (i === 0) {
-      p.aim.x = Math.max(-6.9, Math.min(6.9, p.aim.x + humanInput.x * dt * 9.5));
-      p.aim.y = Math.max(1.0, Math.min(4.3, p.aim.y - humanInput.z * dt * 7.5));
+      p.aim.x = Math.max(-5.3, Math.min(5.3, p.aim.x + humanInput.x * dt * 9.0));
+      p.aim.y = Math.max(1.15, Math.min(5.05, p.aim.y - humanInput.z * dt * 7.5));
       if ((humanInput.dash || humanInput.jump) && p.aim.cool <= 0) {
         fireShot(p, i, p.aim.x, p.aim.y);
         p.aim.cool = humanInput.dash ? 0.34 : 0.45;

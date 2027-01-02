@@ -1,5 +1,5 @@
-export const VERSION = "3.0.0";
-export const BUILD_LABEL = "v3.0 · Gran Verbena 3D";
+export const VERSION = "3.0.1";
+export const BUILD_LABEL = "v3.0.1 · Gran Verbena 3D";
 
 export const CHARACTERS = [
   {

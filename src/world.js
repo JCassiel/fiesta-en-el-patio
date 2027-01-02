@@ -103,7 +103,12 @@ export function resize() {
     ),
   );
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  camera.aspect = aspect;
+  camera.fov =
+    aspect < 1
+      ? Math.min(62, 44 / Math.pow(Math.max(0.45, aspect), 0.42))
+      : 44;
   camera.updateProjectionMatrix();
 }
 

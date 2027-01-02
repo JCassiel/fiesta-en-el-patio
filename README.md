@@ -1,4 +1,4 @@
-# Fiesta en el Patio · v3.0.0 (Gran Verbena 3D)
+# Fiesta en el Patio · v3.0.1 (Gran Verbena 3D)
 
 Juego fiesta 3D 100% original en español, con identidad propia (sin copiar personajes, nombres ni assets externos). Todo corre localmente en el cliente con texturas y música procedurales, **cero tráfico dinámico**. La versión clásica (`clasico.html`) para 1–4 personas permanece disponible desde el menú de configuración.
 

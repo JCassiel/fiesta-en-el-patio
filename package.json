@@ -1,6 +1,6 @@
 {
   "name": "fiesta-en-el-patio",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "private": true,
   "scripts": {
     "build": "esbuild src/main.js --bundle --minify --outfile=public/fiesta.js",

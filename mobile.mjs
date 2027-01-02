@@ -3,7 +3,7 @@ import { findChrome } from "./chrome.mjs";
 import { watchNetwork } from "./network.mjs";
 
 const URL_APP = process.env.BASE_URL || "http://localhost:8173";
-const SHOT_PREFIX = process.env.SHOT_PREFIX || "v3_mobile";
+const SHOT_PREFIX = process.env.SHOT_PREFIX || "v301_mobile";
 
 const MINIGAME_LABELS = [
   "Rey del Tablón",
@@ -65,14 +65,34 @@ function overlaps(a, b) {
 }
 
 try {
+  // Capture mobile home, board & map framing first
+  await page.goto(URL_APP, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(600);
+  const title = await page.title();
+  if (!title.includes("v3.0.1")) {
+    throw new Error("Título móvil inesperado: " + title);
+  }
+  const meta = await page.evaluate(() => window.__FIESTA__);
+  if (!meta || meta.version !== "3.0.1") {
+    throw new Error("Versión móvil inesperada: " + JSON.stringify(meta));
+  }
+  await shot("home");
+
+  await tapExact("Jugar");
+  await shot("setup");
+  await tapExact("Exprés");
+  await tapExact("¡Empezar!");
+  await page.getByRole("button", { name: "Lanzar dado", exact: true }).waitFor({ timeout: 30000 });
+  await shot("board");
+  await tapExact("Ver mapa");
+  await shot("map");
+
   for (let i = 0; i < MINIGAME_LABELS.length; i++) {
     const label = MINIGAME_LABELS[i];
     await page.goto(URL_APP, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(450);
-    if (i === 0) await shot("home");
 
     await tapExact("Jugar");
-    if (i === 0) await shot("setup");
     if (i % 2 === 1) await tapExact("Pipo");
     await tapExact("Arcade");
     if (i === 0) await shot("arcade");

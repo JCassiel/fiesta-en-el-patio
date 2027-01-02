@@ -3,7 +3,7 @@ import { findChrome } from "./chrome.mjs";
 import { watchNetwork } from "./network.mjs";
 
 const URL_APP = process.env.BASE_URL || "http://localhost:8173";
-const SHOT_PREFIX = process.env.SHOT_PREFIX || "v3_desktop";
+const SHOT_PREFIX = process.env.SHOT_PREFIX || "v301_desktop";
 const QUICK = process.env.QUICK === "1";
 
 const browser = await chromium.launch({
@@ -47,11 +47,11 @@ try {
   await page.goto(URL_APP, { waitUntil: "domcontentloaded" });
   await page.waitForTimeout(700);
   const title = await page.title();
-  if (!title.includes("v3.0")) {
+  if (!title.includes("v3.0.1")) {
     throw new Error("Título inesperado: " + title);
   }
   const meta = await page.evaluate(() => window.__FIESTA__);
-  if (!meta || meta.version !== "3.0.0") {
+  if (!meta || meta.version !== "3.0.1") {
     throw new Error("Versión inesperada: " + JSON.stringify(meta));
   }
   await shot("home");
@@ -59,8 +59,19 @@ try {
   await clickExact("Jugar");
   await shot("setup");
 
-  // Preview all 3 maps in Setup!
+  // Preview all 3 maps and desktop Cañón de Confeti
   if (!QUICK) {
+    await clickExact("Arcade");
+    await clickContains("Cañón de Confeti");
+    await page.getByRole("button", { name: "¡Vamos!", exact: true }).waitFor({ timeout: 30000 });
+    await clickExact("¡Vamos!");
+    await page.waitForTimeout(550);
+    await page.keyboard.press("Space");
+    await shot("cannon");
+
+    await page.goto(URL_APP, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    await clickExact("Jugar");
     await clickContains("Patio");
     await page.waitForTimeout(350);
     await clickExact("Exprés");

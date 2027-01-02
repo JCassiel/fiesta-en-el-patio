@@ -193,10 +193,10 @@ function positionShowcaseActors() {
   const isPortrait = window.innerWidth < window.innerHeight;
   const spots = isPortrait
     ? [
-        [-2.05, 0.3, 6.2],
-        [-0.68, 0.3, 5.7],
-        [0.68, 0.3, 5.7],
-        [2.05, 0.3, 6.2],
+        [-1.65, 0.3, 6.1],
+        [-0.55, 0.3, 5.6],
+        [0.55, 0.3, 5.6],
+        [1.65, 0.3, 6.1],
       ]
     : [
         [0.15, 0.3, 6.2],
@@ -1108,15 +1108,15 @@ function loop(now) {
 
   const shake = consumeShake(dt);
   const aspectPad = Math.min(camera.aspect, 1);
+  const isPortrait = camera.aspect < 1;
 
   if (phase === "home" || phase === "setup") {
-    const isPortrait = camera.aspect < 1;
     camera.position.set(
-      (isPortrait ? 0 : 0.4) + Math.sin(t * 0.25) * 0.85,
-      isPortrait ? 4.3 : 3.1,
-      isPortrait ? 15.8 : 12.6,
+      (isPortrait ? 0 : 0.4) + Math.sin(t * 0.25) * (isPortrait ? 0.45 : 0.85),
+      isPortrait ? 3.55 : 3.1,
+      isPortrait ? 14.8 : 12.6,
     );
-    camera.lookAt(isPortrait ? 0 : 0.25, isPortrait ? -0.25 : 1.15, isPortrait ? 5.2 : 4.2);
+    camera.lookAt(isPortrait ? 0 : 0.25, isPortrait ? -0.65 : 1.15, isPortrait ? 5.2 : 4.2);
   } else if (phase === "board") {
     const target = wide
       ? new V(0, 0, 0)
@@ -1124,22 +1124,45 @@ function loop(now) {
         ? active.root.position.clone().add(new V(0, 0.9, 0))
         : new V();
     focus.lerp(target, 1 - Math.exp(-dt * 5.5));
-    const d = (wide ? 62 : 14.5) / Math.max(0.45, aspectPad);
-    camera.position.set(
-      focus.x + (wide ? 0 : Math.sin(t * 0.35) * 1.4) + shake.x,
-      focus.y + d * (wide ? 0.84 : 0.56) + shake.y,
-      focus.z + d * (wide ? 0.62 : 0.88) + shake.z,
-    );
-    camera.lookAt(focus);
+    if (isPortrait) {
+      const d = (wide ? 46 : 12.2) / Math.max(0.62, aspectPad);
+      camera.position.set(
+        focus.x + (wide ? 0 : Math.sin(t * 0.35) * 1.1) + shake.x,
+        focus.y + d * (wide ? 0.9 : 0.62) + shake.y,
+        focus.z + d * (wide ? 0.5 : 0.82) + shake.z,
+      );
+      camera.lookAt(focus.x, focus.y - (wide ? 1.5 : 0.4), focus.z);
+    } else {
+      const d = (wide ? 62 : 14.5) / Math.max(0.45, aspectPad);
+      camera.position.set(
+        focus.x + (wide ? 0 : Math.sin(t * 0.35) * 1.4) + shake.x,
+        focus.y + d * (wide ? 0.84 : 0.56) + shake.y,
+        focus.z + d * (wide ? 0.62 : 0.88) + shake.z,
+      );
+      camera.lookAt(focus);
+    }
   } else if (phase === "ceremony") {
-    const dist = 12.5 / Math.max(0.55, aspectPad);
-    camera.position.set(Math.sin(t * 0.35) * 1.8 + shake.x, 3.8 + shake.y, dist + shake.z);
-    camera.lookAt(0.4, 2.2, 0.2);
+    if (isPortrait) {
+      camera.position.set(0.8 + Math.sin(t * 0.35) * 0.9 + shake.x, 3.9 + shake.y, 13.6 + shake.z);
+      camera.lookAt(0.8, 0.95, 0.2);
+    } else {
+      const dist = 12.5 / Math.max(0.55, aspectPad);
+      camera.position.set(Math.sin(t * 0.35) * 1.8 + shake.x, 3.8 + shake.y, dist + shake.z);
+      camera.lookAt(0.4, 2.2, 0.2);
+    }
   } else if (activeMiniId === 7 && (phase === "intro" || phase === "play" || phase === "result" || phase === "end")) {
-    // Behind-the-cannons carnival gallery camera (wider on portrait mobile)
-    const d = (camera.aspect < 1 ? 21.5 : 14.8) / Math.max(0.6, aspectPad);
-    camera.position.set(shake.x, (camera.aspect < 1 ? 6.2 : 5.2) + shake.y, d * 0.88 + shake.z);
-    camera.lookAt(0, 1.9, -2.5);
+    if (isPortrait) {
+      camera.position.set(shake.x, 5.5 + shake.y, 20.8 + shake.z);
+      camera.lookAt(0, 2.0, -2.5);
+    } else {
+      camera.position.set(shake.x, 4.8 + shake.y, 13.4 + shake.z);
+      camera.lookAt(0, 2.6, -2.5);
+    }
+  } else if (isPortrait) {
+    const base = activeMiniId === 5 ? 21.0 : 18.8;
+    const d = base / Math.max(0.64, aspectPad);
+    camera.position.set(shake.x, d * 0.7 + shake.y, d * 0.66 + shake.z);
+    camera.lookAt(0, -0.5, 0.4);
   } else {
     const d = (activeMiniId === 5 ? 25.0 : 22.0) / Math.max(0.52, aspectPad);
     camera.position.set(shake.x, d * 0.56 + shake.y, d * 0.78 + shake.z);
@@ -1183,6 +1206,9 @@ window.onblur = () => {
   for (const k in keys) keys[k] = 0;
   stick = [0, 0];
 };
-window.onresize = resize;
+window.onresize = () => {
+  resize();
+  if (phase === "home" || phase === "setup") positionShowcaseActors();
+};
 
 renderHome();

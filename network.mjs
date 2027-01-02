@@ -2,6 +2,7 @@
 export function watchNetwork(page, errors) {
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/cdn-cgi/rum")) return;
     if (
       pathname.startsWith("/api/") ||
       ["xhr", "fetch", "eventsource", "ping"].includes(request.resourceType()) ||
